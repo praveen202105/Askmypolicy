@@ -24,3 +24,33 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans, Arial, Helvetica, sans-serif);
 }
+
+.portal-auth {
+  position: relative;
+  isolation: isolate;
+}
+
+.portal-auth::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(to bottom, black, transparent 85%);
+}
+
+.portal-auth-glow {
+  position: absolute;
+  z-index: -1;
+  width: 42rem;
+  height: 42rem;
+  top: -19rem;
+  right: -12rem;
+  border-radius: 9999px;
+  background: rgba(99, 102, 241, 0.28);
+  filter: blur(100px);
+  pointer-events: none;
+}
