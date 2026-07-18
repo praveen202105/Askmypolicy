@@ -16,6 +16,8 @@ from askmypolicy.config import Settings
 
 from .routers import chat, documents
 from .session_store import SessionStore
+from .v2.database import create_v2_database
+from .v2.router import router as v2_router
 
 _SESSION_COOKIE = "session_id"
 _SESSION_MAX_AGE = 86_400  # 24 h
@@ -45,7 +47,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ttl = float(os.getenv("SESSION_TTL_SECONDS", "1800"))
     app.state.settings = Settings.from_env()
     app.state.store = SessionStore(ttl_seconds=ttl)
-    yield
+    app.state.v2_database = None
+    app.state.v2_db_error = None
+    try:
+        app.state.v2_database = create_v2_database()
+        app.state.v2_database.initialize()
+    except Exception as exc:  # V1 must remain usable during a V2 database outage.
+        app.state.v2_db_error = type(exc).__name__
+    try:
+        yield
+    finally:
+        if app.state.v2_database is not None:
+            app.state.v2_database.close()
 
 
 def create_app() -> FastAPI:
@@ -62,6 +75,7 @@ def create_app() -> FastAPI:
 
     app.include_router(documents.router, prefix="/api")
     app.include_router(chat.router, prefix="/api")
+    app.include_router(v2_router)
 
     # Serve Next.js static export in production (directory created by Docker build)
     static_dir = pathlib.Path("/app/frontend/out")
