@@ -21,6 +21,12 @@ from askmypolicy.session import compute_upload_signature
 
 from backend.dependencies import get_gateway, get_settings
 
+from .agent import (
+    assistant_history,
+    handle_action_turn,
+    record_knowledge_exchange,
+    reset_assistant,
+)
 from .auth import CurrentPrincipal, DatabaseSession, Principal, V2_COOKIE, require_roles
 from .models import (
     AuditEvent,
@@ -35,10 +41,12 @@ from .models import (
     Notification,
     PolicyChunkRecord,
     PolicyDocumentRecord,
+    ReimbursementClaim,
     User,
 )
 from .schemas import (
     AssistantClaimResponse,
+    AssistantHistoryMessage,
     AssistantRequest,
     AssistantResponse,
     AuditResponse,
@@ -60,6 +68,9 @@ from .schemas import (
     OkResponse,
     PolicyResponse,
     PrincipalResponse,
+    ReimbursementCreateRequest,
+    ReimbursementDecisionRequest,
+    ReimbursementResponse,
     TicketCreateRequest,
     TicketResponse,
     TicketUpdateRequest,
@@ -79,11 +90,14 @@ from .services import (
     allocate_balances,
     audit,
     cancel_leave,
+    cancel_reimbursement,
     commit_or_conflict,
     create_employee_record,
     create_leave_request,
+    create_reimbursement,
     create_ticket,
     decide_leave,
+    decide_reimbursement,
     normalize_slug,
     notify,
     parse_employee_csv,
@@ -249,6 +263,10 @@ def dashboard(principal: CurrentPrincipal, db: DatabaseSession) -> DashboardResp
     ticket_query = select(func.count()).select_from(HRTicket).where(
         HRTicket.company_id == company_id, HRTicket.status.in_(("open", "in_progress"))
     )
+    reimbursement_query = select(func.count()).select_from(ReimbursementClaim).where(
+        ReimbursementClaim.company_id == company_id,
+        ReimbursementClaim.status == "pending",
+    )
     if principal.role == "manager":
         report_ids = select(Employee.id).where(
             Employee.company_id == company_id,
@@ -257,10 +275,16 @@ def dashboard(principal: CurrentPrincipal, db: DatabaseSession) -> DashboardResp
         employee_query = employee_query.where(Employee.manager_employee_id == principal.employee.id)
         leave_query = leave_query.where(LeaveRequest.employee_id.in_(report_ids))
         ticket_query = ticket_query.where(HRTicket.employee_id == principal.employee.id)
+        reimbursement_query = reimbursement_query.where(
+            ReimbursementClaim.employee_id.in_(report_ids)
+        )
     elif principal.role == "employee":
         employee_query = employee_query.where(Employee.id == principal.employee.id)
         leave_query = leave_query.where(LeaveRequest.employee_id == principal.employee.id)
         ticket_query = ticket_query.where(HRTicket.employee_id == principal.employee.id)
+        reimbursement_query = reimbursement_query.where(
+            ReimbursementClaim.employee_id == principal.employee.id
+        )
     remaining = db.scalar(
         select(func.sum(LeaveBalance.allocated_days - LeaveBalance.used_days)).where(
             LeaveBalance.company_id == company_id,
@@ -282,6 +306,7 @@ def dashboard(principal: CurrentPrincipal, db: DatabaseSession) -> DashboardResp
         open_ticket_count=db.scalar(ticket_query) or 0,
         unread_notification_count=unread,
         leave_remaining=float(remaining),
+        pending_reimbursement_count=db.scalar(reimbursement_query) or 0,
     )
 
 
@@ -482,6 +507,114 @@ def update_ticket(ticket_id: str, body: TicketUpdateRequest, principal: CurrentP
     return _ticket_response(db, item)
 
 
+def _visible_reimbursement_query(principal: Principal):
+    query = select(ReimbursementClaim).where(
+        ReimbursementClaim.company_id == principal.company.id
+    )
+    if principal.role == "employee":
+        query = query.where(ReimbursementClaim.employee_id == principal.employee.id)
+    elif principal.role == "manager":
+        report_ids = select(Employee.id).where(
+            Employee.company_id == principal.company.id,
+            Employee.manager_employee_id == principal.employee.id,
+        )
+        query = query.where(
+            (ReimbursementClaim.employee_id == principal.employee.id)
+            | ReimbursementClaim.employee_id.in_(report_ids)
+        )
+    return query
+
+
+def _reimbursement_response(
+    db: Session, item: ReimbursementClaim
+) -> ReimbursementResponse:
+    employee = db.scalar(select(Employee).where(Employee.id == item.employee_id))
+    user = db.scalar(select(User).where(User.id == employee.user_id)) if employee else None
+    return ReimbursementResponse(
+        id=item.id,
+        employee_id=item.employee_id,
+        employee_name=user.full_name if user else "Employee",
+        amount=item.amount,
+        category=item.category,
+        expense_date=item.expense_date,
+        description=item.description,
+        receipt_reference=item.receipt_reference,
+        status=item.status,
+        decision_note=item.decision_note,
+        created_at=item.created_at,
+    )
+
+
+@router.get("/reimbursements", response_model=list[ReimbursementResponse])
+def list_reimbursements(
+    principal: CurrentPrincipal, db: DatabaseSession
+) -> list[ReimbursementResponse]:
+    items = db.scalars(
+        _visible_reimbursement_query(principal).order_by(
+            ReimbursementClaim.created_at.desc()
+        )
+    ).all()
+    return [_reimbursement_response(db, item) for item in items]
+
+
+@router.post("/reimbursements", response_model=ReimbursementResponse, status_code=201)
+def post_reimbursement(
+    body: ReimbursementCreateRequest,
+    principal: CurrentPrincipal,
+    db: DatabaseSession,
+) -> ReimbursementResponse:
+    item = create_reimbursement(db, principal, body)
+    db.commit()
+    return _reimbursement_response(db, item)
+
+
+def _scoped_reimbursement(
+    db: Session, principal: Principal, claim_id: str
+) -> ReimbursementClaim:
+    item = db.scalar(
+        select(ReimbursementClaim).where(
+            ReimbursementClaim.id == claim_id,
+            ReimbursementClaim.company_id == principal.company.id,
+        )
+    )
+    if item is None:
+        raise problem(404, "reimbursement_not_found", "Reimbursement claim not found.")
+    return item
+
+
+@router.post(
+    "/reimbursements/{claim_id}/cancel", response_model=ReimbursementResponse
+)
+def post_cancel_reimbursement(
+    claim_id: str, principal: CurrentPrincipal, db: DatabaseSession
+) -> ReimbursementResponse:
+    item = cancel_reimbursement(
+        db, principal, _scoped_reimbursement(db, principal, claim_id)
+    )
+    db.commit()
+    return _reimbursement_response(db, item)
+
+
+@router.post(
+    "/reimbursements/{claim_id}/decision", response_model=ReimbursementResponse
+)
+def post_reimbursement_decision(
+    claim_id: str,
+    body: ReimbursementDecisionRequest,
+    principal: CurrentPrincipal,
+    db: DatabaseSession,
+) -> ReimbursementResponse:
+    item = decide_reimbursement(
+        db,
+        principal,
+        _scoped_reimbursement(db, principal, claim_id),
+        body.decision,
+        body.note,
+    )
+    db.commit()
+    return _reimbursement_response(db, item)
+
+
 @router.get("/notifications", response_model=list[NotificationResponse])
 def list_notifications(principal: CurrentPrincipal, db: DatabaseSession) -> list[NotificationResponse]:
     items = db.scalars(select(Notification).where(Notification.company_id == principal.company.id, Notification.user_id == principal.user.id).order_by(Notification.created_at.desc()).limit(100)).all()
@@ -605,19 +738,63 @@ def _local_assistant(db: Session, principal: Principal, question: str) -> Assist
         items = db.scalars(select(HRTicket).where(HRTicket.company_id == principal.company.id, HRTicket.employee_id == principal.employee.id).order_by(HRTicket.created_at.desc()).limit(3)).all()
         message = "Your recent HR tickets: " + "; ".join(f"{i.subject}: {i.status.replace('_', ' ')}" for i in items) if items else "You have no HR tickets yet."
         return AssistantResponse(status="answered", message=message)
+    if any(term in lowered for term in ("reimbursement", "expense", "claim")) and any(
+        term in lowered for term in ("status", "open", "my", "history")
+    ):
+        items = db.scalars(
+            select(ReimbursementClaim)
+            .where(
+                ReimbursementClaim.company_id == principal.company.id,
+                ReimbursementClaim.employee_id == principal.employee.id,
+            )
+            .order_by(ReimbursementClaim.created_at.desc())
+            .limit(3)
+        ).all()
+        message = (
+            "Your recent reimbursement claims: "
+            + "; ".join(
+                f"₹{item.amount:,.2f} {item.category}: {item.status}"
+                for item in items
+            )
+            if items
+            else "You have no reimbursement claims yet."
+        )
+        return AssistantResponse(status="answered", message=message)
     return None
+
+
+@router.get("/assistant/history", response_model=list[AssistantHistoryMessage])
+def get_assistant_history(
+    principal: CurrentPrincipal, db: DatabaseSession
+) -> list[AssistantHistoryMessage]:
+    return assistant_history(db, principal)
+
+
+@router.post("/assistant/reset", response_model=OkResponse)
+def post_assistant_reset(
+    principal: CurrentPrincipal, db: DatabaseSession
+) -> OkResponse:
+    reset_assistant(db, principal)
+    return OkResponse(message="Assistant conversation cleared.")
 
 
 @router.post("/assistant", response_model=AssistantResponse)
 async def assistant(body: AssistantRequest, principal: CurrentPrincipal, db: DatabaseSession, settings=Depends(get_settings), gateway=Depends(get_gateway)) -> AssistantResponse:
+    workflow_response = handle_action_turn(db, principal, body)
+    if workflow_response is not None:
+        return workflow_response
     local = _local_assistant(db, principal, body.question)
     if local:
         audit(db, principal.company.id, principal.user.id, "assistant.queried", "assistant", "", {"intent": local.status})
+        record_knowledge_exchange(db, principal, body.question, local)
         db.commit()
         return local
     rows = db.execute(select(PolicyChunkRecord, PolicyDocumentRecord).join(PolicyDocumentRecord, PolicyDocumentRecord.id == PolicyChunkRecord.document_id).where(PolicyChunkRecord.company_id == principal.company.id, PolicyDocumentRecord.is_active.is_(True))).all()
     if not rows:
-        return AssistantResponse(status="insufficient_evidence", message="I couldn't find a company policy document to support an answer. Ask HR to upload the relevant policy.")
+        response = AssistantResponse(status="insufficient_evidence", message="I couldn't find a company policy document to support an answer. Ask HR to upload the relevant policy.")
+        record_knowledge_exchange(db, principal, body.question, response)
+        db.commit()
+        return response
     chunks = tuple(Chunk(source_id=c.source_id, text=c.text, text_hash=c.text_hash, locations=(SourceLocation(document_id=d.id, filename=d.filename, page_number=c.page_number),)) for c, d in rows)
     corpus = IndexedCorpus(signature=principal.company.id, documents=(), chunks=chunks)
     loop = asyncio.get_running_loop()
@@ -630,5 +807,6 @@ async def assistant(body: AssistantRequest, principal: CurrentPrincipal, db: Dat
     rendered = prepare_answer(answer)
     response = AssistantResponse(status=rendered.status, message=rendered.message, claims=[AssistantClaimResponse(text=claim.text, citations=list(claim.citations), evidence=[{"label": e.label, "text": e.text} for e in claim.evidence]) for claim in rendered.claims])
     audit(db, principal.company.id, principal.user.id, "assistant.queried", "assistant", "", {"status": response.status})
+    record_knowledge_exchange(db, principal, body.question, response)
     db.commit()
     return response

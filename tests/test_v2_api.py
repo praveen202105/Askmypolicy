@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -265,6 +265,16 @@ def test_manager_and_employee_cannot_probe_unrelated_records(v2_client):
     leave_type = client.get("/api/v2/leave/types").json()[0]
     request = client.post("/api/v2/leave/requests", json={"leave_type_id": leave_type["id"], "start_date": "2026-07-27", "end_date": "2026-07-27", "reason": "Personal"}).json()
     ticket = client.post("/api/v2/tickets", json={"subject": "Private question", "description": "Please contact me."}).json()
+    claim = client.post(
+        "/api/v2/reimbursements",
+        json={
+            "amount": "499.00",
+            "category": "office",
+            "expense_date": (date.today() - timedelta(days=1)).isoformat(),
+            "description": "Keyboard",
+            "receipt_reference": "receipt-499",
+        },
+    ).json()
     own_notification = client.get("/api/v2/notifications").json()[0]
 
     login(client, "second.manager@acme.test")
@@ -272,6 +282,27 @@ def test_manager_and_employee_cannot_probe_unrelated_records(v2_client):
     assert client.get("/api/v2/leave/requests").json() == []
     forbidden = client.post(f"/api/v2/leave/requests/{request['id']}/decision", json={"decision": "approved", "note": ""})
     assert forbidden.status_code == 403
+    assert client.get("/api/v2/reimbursements").json() == []
+    assert client.post(
+        f"/api/v2/reimbursements/{claim['id']}/decision",
+        json={"decision": "approved", "note": "Not my report"},
+    ).status_code == 403
+
+    login(client, "first.manager@acme.test")
+    activate_temporary_password(client)
+    assert client.get("/api/v2/reimbursements").json()[0]["id"] == claim["id"]
+    approved = client.post(
+        f"/api/v2/reimbursements/{claim['id']}/decision",
+        json={"decision": "approved", "note": "Receipt checked"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    repeated = client.post(
+        f"/api/v2/reimbursements/{claim['id']}/decision",
+        json={"decision": "approved", "note": "Receipt checked again"},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "approved"
 
     login(client, "second.employee@acme.test")
     activate_temporary_password(client)
@@ -293,8 +324,9 @@ def test_tickets_notifications_audit_and_read_only_assistant(v2_client):
     ticket = client.post("/api/v2/tickets", json={"subject": "Payslip missing", "description": "June payslip is not visible."})
     assert ticket.status_code == 201
     assert len(client.get("/api/v2/tickets").json()) == 1
-    read_only = client.post("/api/v2/assistant", json={"question": "Please create a leave request"})
-    assert read_only.json()["status"] == "read_only"
+    interactive = client.post("/api/v2/assistant", json={"question": "Please create a leave request"})
+    assert interactive.json()["status"] == "needs_input"
+    assert interactive.json()["workflow"] == "apply_leave"
     legal = client.post("/api/v2/assistant", json={"question": "Give me legal advice"})
     assert legal.json()["status"] == "legal_advice_refused"
     assert client.post("/api/v2/assistant", json={"question": "What is my employee code?"}).json()["status"] == "answered"
@@ -316,6 +348,208 @@ def test_tickets_notifications_audit_and_read_only_assistant(v2_client):
     resolved = next(item for item in alerts if item["title"] == "HR ticket updated")
     assert client.post(f"/api/v2/notifications/{resolved['id']}/read").status_code == 200
     assert next(item for item in client.get("/api/v2/notifications").json() if item["id"] == resolved["id"])["is_read"]
+
+
+def _next_weekday() -> date:
+    candidate = date.today() + timedelta(days=1)
+    while candidate.weekday() >= 5:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def test_langgraph_agent_completes_leave_reimbursement_and_ticket_workflows(v2_client):
+    client = v2_client
+    bootstrap(client)
+    hr_cookie = auth_cookie(client)
+    add_employee(client, name="Esha Employee", email="employee@acme.test", code="E001")
+    login(client, "employee@acme.test")
+    activate_temporary_password(client)
+    employee_cookie = auth_cookie(client)
+
+    leave_start = _next_weekday()
+    started = client.post("/api/v2/assistant", json={"question": "I want leave for 2 days"})
+    assert started.status_code == 200
+    assert started.json()["stage"] == "collecting_start_date"
+    assert started.json()["controls"][0]["kind"] == "date"
+
+    dated = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": f"Start on {leave_start.isoformat()}",
+            "action": "provide_fields",
+            "values": {"start_date": leave_start.isoformat()},
+        },
+    )
+    assert dated.json()["stage"] == "selecting_leave_type"
+    annual = next(
+        item for item in client.get("/api/v2/leave/types").json()
+        if item["name"] == "Annual Leave"
+    )
+    preview = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": "Annual Leave",
+            "action": "provide_fields",
+            "values": {"leave_type_id": annual["id"]},
+        },
+    )
+    assert preview.json()["status"] == "confirmation_required"
+    assert preview.json()["draft"]["working_days"] == 2
+
+    submitted = client.post(
+        "/api/v2/assistant",
+        json={"question": "Confirm leave", "action": "confirm"},
+    )
+    assert submitted.json()["status"] == "action_completed"
+    assert submitted.json()["action_result"]["kind"] == "leave_request"
+    assert len(client.get("/api/v2/leave/requests").json()) == 1
+    duplicate_confirmation = client.post(
+        "/api/v2/assistant",
+        json={"question": "Confirm leave", "action": "confirm"},
+    )
+    assert duplicate_confirmation.json()["status"] != "action_completed"
+    assert duplicate_confirmation.json()["workflow"] == ""
+    assert len(client.get("/api/v2/leave/requests").json()) == 1
+
+    category = client.post(
+        "/api/v2/assistant", json={"question": "Reimburse ₹1250"}
+    )
+    assert category.json()["stage"] == "selecting_category"
+    expense_date = (date.today() - timedelta(days=1)).isoformat()
+    expense_date_step = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": "Travel",
+            "action": "provide_fields",
+            "values": {"category": "travel"},
+        },
+    )
+    assert expense_date_step.json()["stage"] == "collecting_expense_date"
+    expense_preview = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": expense_date,
+            "action": "provide_fields",
+            "values": {"expense_date": expense_date},
+        },
+    )
+    assert expense_preview.json()["status"] == "confirmation_required"
+    claim = client.post(
+        "/api/v2/assistant",
+        json={"question": "Submit claim", "action": "confirm"},
+    )
+    assert claim.json()["action_result"]["kind"] == "reimbursement"
+    claims = client.get("/api/v2/reimbursements").json()
+    assert len(claims) == 1
+    assert float(claims[0]["amount"]) == 1250
+
+    subject = client.post(
+        "/api/v2/assistant", json={"question": "Raise an HR ticket"}
+    )
+    assert subject.json()["stage"] == "collecting_subject"
+    details = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": "Payslip correction",
+            "action": "provide_fields",
+            "values": {"subject": "Payslip correction"},
+        },
+    )
+    assert details.json()["stage"] == "collecting_description"
+    ticket_preview = client.post(
+        "/api/v2/assistant",
+        json={
+            "question": "My June payslip has the wrong designation.",
+            "action": "provide_fields",
+            "values": {"description": "My June payslip has the wrong designation."},
+        },
+    )
+    assert ticket_preview.json()["status"] == "confirmation_required"
+    ticket = client.post(
+        "/api/v2/assistant",
+        json={"question": "Create ticket", "action": "confirm"},
+    )
+    assert ticket.json()["action_result"]["kind"] == "hr_ticket"
+    assert client.get("/api/v2/tickets").json()[0]["subject"] == "Payslip correction"
+
+    history = client.get("/api/v2/assistant/history")
+    assert history.status_code == 200
+    assert any(item["response"] and item["response"]["status"] == "action_completed" for item in history.json())
+
+    use_cookie(client, hr_cookie)
+    decision = client.post(
+        f"/api/v2/reimbursements/{claims[0]['id']}/decision",
+        json={"decision": "approved", "note": "Receipt verified"},
+    )
+    assert decision.json()["status"] == "approved"
+    use_cookie(client, employee_cookie)
+    status = client.post(
+        "/api/v2/assistant", json={"question": "Show my reimbursement status"}
+    )
+    assert status.json()["status"] == "answered"
+    assert "approved" in status.json()["message"]
+
+
+def test_agent_cancel_reset_and_reimbursement_scope(v2_client):
+    client = v2_client
+    bootstrap(client)
+    add_employee(client, name="First Employee", email="first@acme.test", code="E001")
+    add_employee(client, name="Second Employee", email="second@acme.test", code="E002")
+
+    login(client, "first@acme.test")
+    activate_temporary_password(client)
+    first_cookie = auth_cookie(client)
+    started = client.post("/api/v2/assistant", json={"question": "Claim 500"})
+    assert started.json()["workflow"] == "submit_reimbursement"
+    cancelled = client.post(
+        "/api/v2/assistant",
+        json={"question": "Never mind", "action": "cancel"},
+    )
+    assert cancelled.json()["status"] == "workflow_cancelled"
+    assert client.get("/api/v2/reimbursements").json() == []
+    assert client.post("/api/v2/assistant/reset").status_code == 200
+    assert client.get("/api/v2/assistant/history").json() == []
+
+    invalid_payload = {
+        "amount": "99.50",
+        "category": "meals",
+        "description": "Client meeting",
+        "receipt_reference": "receipt-99",
+    }
+    future = client.post(
+        "/api/v2/reimbursements",
+        json={**invalid_payload, "expense_date": (date.today() + timedelta(days=1)).isoformat()},
+    )
+    assert future.status_code == 422
+    assert future.json()["detail"]["error_code"] == "expense_date_in_future"
+    too_old = client.post(
+        "/api/v2/reimbursements",
+        json={**invalid_payload, "expense_date": (date.today() - timedelta(days=366)).isoformat()},
+    )
+    assert too_old.status_code == 422
+    assert too_old.json()["detail"]["error_code"] == "expense_too_old"
+    assert client.get("/api/v2/reimbursements").json() == []
+
+    expense_date = (date.today() - timedelta(days=1)).isoformat()
+    direct = client.post(
+        "/api/v2/reimbursements",
+        json={
+            "amount": "99.50",
+            "category": "meals",
+            "expense_date": expense_date,
+            "description": "Client meeting",
+            "receipt_reference": "receipt-99",
+        },
+    )
+    assert direct.status_code == 201
+    claim_id = direct.json()["id"]
+
+    login(client, "second@acme.test")
+    activate_temporary_password(client)
+    assert client.get("/api/v2/reimbursements").json() == []
+    assert client.post(f"/api/v2/reimbursements/{claim_id}/cancel").status_code == 403
+    use_cookie(client, first_cookie)
+    assert client.post(f"/api/v2/reimbursements/{claim_id}/cancel").json()["status"] == "cancelled"
 
 
 def test_policy_upload_deduplication_and_grounded_assistant(v2_client, monkeypatch):

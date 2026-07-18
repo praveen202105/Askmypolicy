@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -62,6 +63,7 @@ class DashboardResponse(BaseModel):
     open_ticket_count: int
     unread_notification_count: int
     leave_remaining: float
+    pending_reimbursement_count: int = 0
 
 
 class EmployeeCreateRequest(BaseModel):
@@ -171,6 +173,36 @@ class TicketResponse(BaseModel):
     updated_at: datetime
 
 
+ReimbursementCategory = Literal["travel", "meals", "medical", "office", "training", "other"]
+
+
+class ReimbursementCreateRequest(BaseModel):
+    amount: Decimal = Field(gt=0, le=1_000_000, max_digits=12, decimal_places=2)
+    category: ReimbursementCategory
+    expense_date: date
+    description: str = Field(default="", max_length=2_000)
+    receipt_reference: str = Field(default="", max_length=255)
+
+
+class ReimbursementDecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=1_000)
+
+
+class ReimbursementResponse(BaseModel):
+    id: str
+    employee_id: str
+    employee_name: str
+    amount: Decimal
+    category: ReimbursementCategory
+    expense_date: date
+    description: str
+    receipt_reference: str
+    status: str
+    decision_note: str
+    created_at: datetime
+
+
 class NotificationResponse(BaseModel):
     id: str
     title: str
@@ -199,19 +231,57 @@ class PolicyResponse(BaseModel):
 
 
 class AssistantRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2_000)
+    question: str = Field(default="", max_length=2_000)
+    action: Literal["provide_fields", "confirm", "edit", "cancel", "reset"] | None = None
+    values: dict[str, str | int | float] = Field(default_factory=dict)
 
 
 class AssistantClaimResponse(BaseModel):
     text: str
-    citations: list[str] = []
-    evidence: list[dict[str, str]] = []
+    citations: list[str] = Field(default_factory=list)
+    evidence: list[dict[str, str]] = Field(default_factory=list)
+
+
+class AssistantControlOption(BaseModel):
+    value: str
+    label: str
+    description: str = ""
+
+
+class AssistantControlResponse(BaseModel):
+    name: str
+    kind: Literal["date", "number", "text", "select", "confirmation"]
+    label: str
+    placeholder: str = ""
+    required: bool = True
+    options: list[AssistantControlOption] = Field(default_factory=list)
+
+
+class AssistantActionResult(BaseModel):
+    kind: str
+    id: str
+    status: str
+    label: str
 
 
 class AssistantResponse(BaseModel):
     status: str
     message: str
-    claims: list[AssistantClaimResponse] = []
+    claims: list[AssistantClaimResponse] = Field(default_factory=list)
+    thread_id: str = ""
+    workflow: str = ""
+    stage: str = "idle"
+    controls: list[AssistantControlResponse] = Field(default_factory=list)
+    draft: dict[str, str | int | float] = Field(default_factory=dict)
+    action_result: AssistantActionResult | None = None
+
+
+class AssistantHistoryMessage(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    text: str
+    response: AssistantResponse | None = None
+    created_at: datetime
 
 
 class OkResponse(BaseModel):

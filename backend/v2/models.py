@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
@@ -13,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -171,6 +173,62 @@ class HRTicket(Base):
     )
 
 
+class ReimbursementClaim(Base):
+    __tablename__ = "v2_reimbursement_claims"
+    __table_args__ = (
+        Index("ix_v2_reimbursement_scope_status", "company_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("v2_companies.id"), index=True)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("v2_employees.id"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    category: Mapped[str] = mapped_column(String(80))
+    expense_date: Mapped[date] = mapped_column(Date)
+    description: Mapped[str] = mapped_column(Text, default="")
+    receipt_reference: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    decided_by_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("v2_users.id"), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AgentThread(Base):
+    __tablename__ = "v2_agent_threads"
+    __table_args__ = (UniqueConstraint("company_id", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("v2_companies.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("v2_users.id"), index=True)
+    active_workflow: Mapped[str] = mapped_column(String(60), default="")
+    stage: Mapped[str] = mapped_column(String(60), default="idle")
+    state_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AgentMessage(Base):
+    __tablename__ = "v2_agent_messages"
+    __table_args__ = (Index("ix_v2_agent_message_thread_created", "thread_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("v2_companies.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("v2_users.id"), index=True)
+    thread_id: Mapped[str] = mapped_column(ForeignKey("v2_agent_threads.id"), index=True)
+    role: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    response_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Notification(Base):
     __tablename__ = "v2_notifications"
 
@@ -224,4 +282,3 @@ class PolicyChunkRecord(Base):
     page_number: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     text_hash: Mapped[str] = mapped_column(String(64), index=True)
-

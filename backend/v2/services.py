@@ -7,6 +7,7 @@ import io
 import json
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
@@ -24,10 +25,16 @@ from .models import (
     LeaveRequest,
     LeaveType,
     Notification,
+    ReimbursementClaim,
     User,
     utcnow,
 )
-from .schemas import EmployeeCreateRequest, LeaveRequestCreate, TicketCreateRequest
+from .schemas import (
+    EmployeeCreateRequest,
+    LeaveRequestCreate,
+    ReimbursementCreateRequest,
+    TicketCreateRequest,
+)
 from .security import hash_password, password_is_strong
 
 
@@ -438,6 +445,147 @@ def create_ticket(db: Session, principal: Principal, body: TicketCreateRequest) 
         notify(db, principal.company.id, user.id, "New HR ticket", body.subject.strip(), "ticket")
     audit(db, principal.company.id, principal.user.id, "ticket.created", "hr_ticket", ticket.id)
     return ticket
+
+
+def create_reimbursement(
+    db: Session, principal: Principal, body: ReimbursementCreateRequest
+) -> ReimbursementClaim:
+    if body.expense_date > date.today():
+        raise problem(422, "expense_date_in_future", "Expense date cannot be in the future.")
+    if body.expense_date < date.today() - timedelta(days=365):
+        raise problem(422, "expense_too_old", "Expenses older than one year cannot be submitted here.")
+    claim = ReimbursementClaim(
+        company_id=principal.company.id,
+        employee_id=principal.employee.id,
+        amount=Decimal(body.amount).quantize(Decimal("0.01")),
+        category=body.category,
+        expense_date=body.expense_date,
+        description=body.description.strip(),
+        receipt_reference=body.receipt_reference.strip(),
+    )
+    db.add(claim)
+    db.flush()
+    approver_ids = list(
+        db.scalars(
+            select(User.id)
+            .join(Employee, Employee.user_id == User.id)
+            .where(
+                User.company_id == principal.company.id,
+                or_(
+                    User.role == "hr_admin",
+                    Employee.id == principal.employee.manager_employee_id,
+                ),
+            )
+        )
+    )
+    for user_id in set(approver_ids):
+        notify(
+            db,
+            principal.company.id,
+            user_id,
+            "Reimbursement submitted",
+            f"{principal.user.full_name} submitted a {body.category} claim for ₹{claim.amount:,.2f}.",
+            "reimbursement",
+        )
+    audit(
+        db,
+        principal.company.id,
+        principal.user.id,
+        "reimbursement.submitted",
+        "reimbursement",
+        claim.id,
+        {"amount": str(claim.amount), "category": claim.category},
+    )
+    return claim
+
+
+def can_decide_reimbursement(
+    db: Session, principal: Principal, claim: ReimbursementClaim
+) -> bool:
+    if principal.role == "hr_admin":
+        return True
+    if principal.role != "manager":
+        return False
+    employee = db.scalar(
+        select(Employee).where(
+            Employee.id == claim.employee_id,
+            Employee.company_id == principal.company.id,
+        )
+    )
+    return bool(employee and employee.manager_employee_id == principal.employee.id)
+
+
+def decide_reimbursement(
+    db: Session,
+    principal: Principal,
+    claim: ReimbursementClaim,
+    decision: str,
+    note: str,
+) -> ReimbursementClaim:
+    if not can_decide_reimbursement(db, principal, claim):
+        raise problem(403, "forbidden", "Only the employee's manager or HR can decide this claim.")
+    if claim.status != "pending":
+        if claim.status == decision:
+            return claim
+        raise problem(409, "reimbursement_already_decided", "This claim has already been decided.")
+    claimed = db.execute(
+        update(ReimbursementClaim)
+        .where(ReimbursementClaim.id == claim.id, ReimbursementClaim.status == "pending")
+        .values(
+            status=decision,
+            decided_by_user_id=principal.user.id,
+            decided_at=utcnow(),
+            decision_note=note.strip(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.refresh(claim)
+        if claim.status == decision:
+            return claim
+        raise problem(409, "reimbursement_already_decided", "This claim has already been decided.")
+    claim.status = decision
+    claim.decided_by_user_id = principal.user.id
+    claim.decided_at = utcnow()
+    claim.decision_note = note.strip()
+    employee = db.scalar(select(Employee).where(Employee.id == claim.employee_id))
+    if employee:
+        notify(
+            db,
+            principal.company.id,
+            employee.user_id,
+            f"Reimbursement {decision}",
+            f"Your ₹{claim.amount:,.2f} reimbursement claim was {decision}.",
+            "reimbursement",
+        )
+    audit(
+        db,
+        principal.company.id,
+        principal.user.id,
+        f"reimbursement.{decision}",
+        "reimbursement",
+        claim.id,
+    )
+    return claim
+
+
+def cancel_reimbursement(
+    db: Session, principal: Principal, claim: ReimbursementClaim
+) -> ReimbursementClaim:
+    if claim.employee_id != principal.employee.id:
+        raise problem(403, "forbidden", "You can cancel only your own reimbursement claim.")
+    if claim.status != "pending":
+        raise problem(409, "reimbursement_not_cancellable", "Only pending claims can be cancelled.")
+    claim.status = "cancelled"
+    audit(
+        db,
+        principal.company.id,
+        principal.user.id,
+        "reimbursement.cancelled",
+        "reimbursement",
+        claim.id,
+    )
+    return claim
 
 
 def commit_or_conflict(db: Session, message: str = "This record already exists.") -> None:
