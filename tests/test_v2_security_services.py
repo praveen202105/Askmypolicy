@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -13,7 +14,7 @@ from backend.v2.security import (
     password_is_strong,
     verify_password,
 )
-from backend.v2.services import normalize_slug, parse_employee_csv, working_days
+from backend.v2.services import decide_leave, normalize_slug, parse_employee_csv, working_days
 
 
 def test_password_hash_is_salted_and_verifiable(monkeypatch):
@@ -73,3 +74,25 @@ def test_database_factory_reuses_in_memory_connection():
     assert set(Base.metadata.tables).issuperset({"v2_companies", "v2_users"})
     database.close()
 
+
+def test_stale_concurrent_approval_is_idempotent():
+    request = SimpleNamespace(id="leave-1", status="pending")
+    principal = SimpleNamespace(
+        role="hr_admin",
+        company=SimpleNamespace(id="company-1"),
+        user=SimpleNamespace(id="hr-1"),
+    )
+
+    class StaleDecisionSession:
+        def execute(self, _statement):
+            # Another transaction won the conditional pending -> approved update.
+            return SimpleNamespace(rowcount=0)
+
+        def refresh(self, item):
+            item.status = "approved"
+
+    result = decide_leave(
+        StaleDecisionSession(), principal, request, "approved", "duplicate click"
+    )
+
+    assert result.status == "approved"
