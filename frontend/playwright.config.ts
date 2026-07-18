@@ -8,9 +8,10 @@ export default defineConfig({
   // workers keep session-cookie integration checks deterministic.
   workers: 1,
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
+    video: process.env.PLAYWRIGHT_VIDEO === "1" ? "on" : "off",
   },
   projects: [
     {

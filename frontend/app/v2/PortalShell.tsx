@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jsonBody, portalApi, PortalApiError } from "./api";
+import { EmployeeAgentWorkspace } from "./EmployeeAgentWorkspace";
 import type {
   AssistantAnswer,
   AuditEvent,
@@ -43,6 +44,7 @@ import type {
   Notification,
   Policy,
   Principal,
+  Reimbursement,
   Ticket,
 } from "./types";
 
@@ -51,6 +53,7 @@ type Section =
   | "people"
   | "leave"
   | "tickets"
+  | "expenses"
   | "policies"
   | "assistant"
   | "notifications"
@@ -228,6 +231,7 @@ export function PortalShell() {
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [reimbursements, setReimbursements] = useState<Reimbursement[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -255,6 +259,7 @@ export function PortalShell() {
         const [types, ownBalances, requests] = await Promise.all([portalApi<LeaveType[]>("/leave/types"), portalApi<LeaveBalance[]>("/leave/balances"), portalApi<LeaveRequest[]>("/leave/requests")]);
         setLeaveTypes(types); setBalances(ownBalances); setLeaveRequests(requests);
       } else if (next === "tickets") setTickets(await portalApi<Ticket[]>("/tickets"));
+      else if (next === "expenses") setReimbursements(await portalApi<Reimbursement[]>("/reimbursements"));
       else if (next === "notifications") setNotifications(await portalApi<Notification[]>("/notifications"));
       else if (next === "policies") setPolicies(await portalApi<Policy[]>("/policies"));
       else if (next === "audit" && user.role === "hr_admin") setAuditEvents(await portalApi<AuditEvent[]>("/audit"));
@@ -275,12 +280,14 @@ export function PortalShell() {
 
   if (booting) return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300"><LoaderCircle className="mr-3 h-6 w-6 animate-spin text-indigo-400" /> Opening secure workspace…</main>;
   if (!principal) return <AuthScreen onAuthenticated={(user) => { setPrincipal(user); setBooting(false); }} />;
+  if (principal.role === "employee") return <><EmployeeAgentWorkspace principal={principal} onLogout={logout} />{principal.must_change_password && <PasswordGate principal={principal} onDone={() => setPrincipal({ ...principal, must_change_password: false })} />}</>;
 
   const nav = [
     { id: "overview" as const, label: "Overview", icon: Gauge },
-    { id: "people" as const, label: principal.role === "employee" ? "My profile" : "People", icon: Users },
+    { id: "people" as const, label: "People", icon: Users },
     { id: "leave" as const, label: "Leave", icon: CalendarDays },
     { id: "tickets" as const, label: "HR helpdesk", icon: LifeBuoy },
+    { id: "expenses" as const, label: "Reimbursements", icon: FileCheck2 },
     { id: "policies" as const, label: "Policies", icon: FileText },
     { id: "assistant" as const, label: "AI assistant", icon: Sparkles },
     { id: "notifications" as const, label: "Notifications", icon: Bell },
@@ -321,6 +328,7 @@ export function PortalShell() {
             {section === "people" && <People principal={principal} employees={employees} onReload={() => loadSection("people", principal)} flash={notifyFlash} />}
             {section === "leave" && <Leave principal={principal} types={leaveTypes} balances={balances} requests={leaveRequests} onReload={() => Promise.all([loadSection("leave", principal), loadSection("overview", principal)])} flash={notifyFlash} />}
             {section === "tickets" && <Tickets principal={principal} tickets={tickets} onReload={() => loadSection("tickets", principal)} flash={notifyFlash} />}
+            {section === "expenses" && <Reimbursements principal={principal} items={reimbursements} onReload={() => Promise.all([loadSection("expenses", principal), loadSection("overview", principal)])} flash={notifyFlash} />}
             {section === "policies" && <Policies principal={principal} policies={policies} onReload={() => loadSection("policies", principal)} flash={notifyFlash} />}
             {section === "assistant" && <Assistant />}
             {section === "notifications" && <Notifications items={notifications} onReload={() => loadSection("notifications", principal)} flash={notifyFlash} />}
@@ -339,6 +347,7 @@ function Overview({ principal, dashboard, notifications, onNavigate }: { princip
     { label: "Leave remaining", value: `${dashboard?.leave_remaining ?? 0} days`, detail: "Across this year's balances", icon: CalendarDays, tone: "bg-emerald-50 text-emerald-600", section: "leave" as Section },
     { label: "Pending leave", value: dashboard?.pending_leave_count ?? 0, detail: principal.role === "employee" ? "Your requests awaiting action" : "Requests needing review", icon: Clock3, tone: "bg-amber-50 text-amber-600", section: "leave" as Section },
     { label: "Open HR tickets", value: dashboard?.open_ticket_count ?? 0, detail: "Open and in progress", icon: TicketCheck, tone: "bg-sky-50 text-sky-600", section: "tickets" as Section },
+    { label: "Pending expenses", value: dashboard?.pending_reimbursement_count ?? 0, detail: principal.role === "manager" ? "Direct-report claims" : "Claims awaiting review", icon: FileCheck2, tone: "bg-violet-50 text-violet-600", section: "expenses" as Section },
   ];
   return <>
     <PageHeader eyebrow="Workspace overview" title={`Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, ${firstName}`} body="Here’s what needs attention across your HR workspace today." action={<button onClick={() => onNavigate("assistant")} className={primaryButton}><Sparkles className="h-4 w-4" /> Ask the assistant</button>} />
@@ -386,6 +395,31 @@ function Tickets({ principal, tickets, onReload, flash }: { principal: Principal
   return <><PageHeader eyebrow="HR helpdesk" title="Help that doesn’t get lost" body="Raise a private HR request and follow its progress from open to resolved." action={<button className={primaryButton} onClick={() => setShowForm(!showForm)}><Plus className="h-4 w-4" /> New ticket</button>} />
     {showForm && <form onSubmit={submit} className="mb-6 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm"><div className="mb-4 flex justify-between"><h2 className="font-bold">New HR ticket</h2><button type="button" onClick={() => setShowForm(false)}><X className="h-5 w-5 text-slate-400" /></button></div><input className={fieldClass} name="subject" placeholder="What do you need help with?" required minLength={3} /><textarea className={`${fieldClass} mt-3 min-h-28 resize-y`} name="description" placeholder="Share enough detail for HR to help you." required minLength={3} /><div className="mt-4 flex justify-end"><button className={primaryButton} disabled={busy}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />} Create ticket</button></div></form>}
     {tickets.length ? <div className="grid gap-4 xl:grid-cols-2">{tickets.map((item) => <article key={item.id} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"><div className="flex items-start gap-4"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600"><LifeBuoy className="h-5 w-5" /></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{item.subject}</h3><StatusPill status={item.status} /></div><p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-400">{principal.role === "hr_admin" && `${item.employee_name} · `}{formatDate(item.created_at)}</p>{principal.role === "hr_admin" && item.status !== "closed" && <select aria-label={`Update ${item.subject}`} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs" value={item.status} disabled={busy} onChange={(e) => update(item.id, e.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select>}</div>{item.resolution && <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-700"><strong>Resolution:</strong> {item.resolution}</p>}</div></div></article>)}</div> : <EmptyState icon={LifeBuoy} title="No HR tickets" body="When you need help with payroll, benefits, documents, or another HR topic, create a private ticket here." />}
+  </>;
+}
+
+function Reimbursements({ principal, items, onReload, flash }: { principal: Principal; items: Reimbursement[]; onReload: () => Promise<unknown>; flash: (value: Flash) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function decide(id: string, decision: "approved" | "rejected") {
+    setBusy(true);
+    try {
+      await portalApi(`/reimbursements/${id}/decision`, { method: "POST", ...jsonBody({ decision, note: "" }) });
+      flash({ kind: "success", text: `Reimbursement ${decision}.` });
+      await onReload();
+    } catch (cause) {
+      flash({ kind: "error", text: errorMessage(cause) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    <PageHeader eyebrow="Expense operations" title="Reimbursements, ready for review" body="Employee claims created through the AI workspace appear here with a clear approval trail." />
+    {items.length ? <div className="grid gap-4 xl:grid-cols-2">{items.map((item) => {
+      const canReview = item.status === "pending" && item.employee_id !== principal.employee_id && ["manager", "hr_admin"].includes(principal.role);
+      return <article key={item.id} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex items-start gap-4"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600"><FileCheck2 className="h-5 w-5" /></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-lg font-bold">₹{Number(item.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p><p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{humanize(item.category)}</p></div><StatusPill status={item.status} /></div><p className="mt-3 text-sm font-semibold text-slate-800">{item.employee_name}</p><p className="mt-1 text-xs text-slate-500">Expense date: {formatDate(item.expense_date)}</p>{item.description && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-600">{item.description}</p>}{item.receipt_reference && <p className="mt-2 text-xs text-indigo-600">Receipt: {item.receipt_reference}</p>}{item.decision_note && <p className="mt-2 text-xs text-slate-500">Decision note: {item.decision_note}</p>}{canReview && <div className="mt-4 flex gap-2"><button disabled={busy} onClick={() => decide(item.id, "rejected")} className={secondaryButton}>Reject</button><button disabled={busy} onClick={() => decide(item.id, "approved")} className={primaryButton}>Approve claim</button></div>}</div></div>
+      </article>;
+    })}</div> : <EmptyState icon={FileCheck2} title="No reimbursement claims" body="Claims submitted by employees through the AI workspace will appear here for review." />}
   </>;
 }
 

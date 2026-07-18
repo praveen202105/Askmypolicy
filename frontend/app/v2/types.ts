@@ -21,6 +21,7 @@ export interface Dashboard {
   open_ticket_count: number;
   unread_notification_count: number;
   leave_remaining: number;
+  pending_reimbursement_count: number;
 }
 
 export interface Employee {
@@ -79,6 +80,20 @@ export interface Ticket {
   created_at: string;
 }
 
+export interface Reimbursement {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  amount: number;
+  category: "travel" | "meals" | "medical" | "office" | "training" | "other";
+  expense_date: string;
+  description: string;
+  receipt_reference: string;
+  status: string;
+  decision_note: string;
+  created_at: string;
+}
+
 export interface Notification {
   id: string;
   title: string;
@@ -116,4 +131,40 @@ export interface AssistantAnswer {
   status: string;
   message: string;
   claims: AssistantClaim[];
+  thread_id: string;
+  workflow: string;
+  stage: string;
+  controls: AssistantControl[];
+  draft: Record<string, string | number>;
+  action_result: AssistantActionResult | null;
+}
+
+export interface AssistantControlOption {
+  value: string;
+  label: string;
+  description: string;
+}
+
+export interface AssistantControl {
+  name: string;
+  kind: "date" | "number" | "text" | "select" | "confirmation";
+  label: string;
+  placeholder: string;
+  required: boolean;
+  options: AssistantControlOption[];
+}
+
+export interface AssistantActionResult {
+  kind: string;
+  id: string;
+  status: string;
+  label: string;
+}
+
+export interface AssistantHistoryMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  response: AssistantAnswer | null;
+  created_at: string;
 }

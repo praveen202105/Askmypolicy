@@ -38,6 +38,6 @@ test("real full-stack onboarding and employee first login", async ({ page }) => 
   await page.getByPlaceholder("Current temporary password").fill("StrongPass123");
   await page.getByPlaceholder("New strong password").fill("EmployeePass456");
   await page.getByRole("button", { name: /update password/i }).click();
-  await expect(page.getByRole("heading", { name: /good .* esha/i })).toBeVisible();
-  await expect(page.getByRole("button", { name: /my profile/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /what can i take care of/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /apply leave/i }).first()).toBeVisible();
 });

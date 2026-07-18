@@ -41,6 +41,7 @@ async function mockPortal(page: Page, principal: typeof HR | typeof EMPLOYEE = H
     },
   ];
   const requests: unknown[] = [];
+  let agentStep = 0;
 
   await page.route("**/api/v2/**", async (route) => {
     const request = route.request();
@@ -49,7 +50,7 @@ async function mockPortal(page: Page, principal: typeof HR | typeof EMPLOYEE = H
     if (path.endsWith("/auth/me")) body = principal;
     else if (path.endsWith("/auth/bootstrap") || path.endsWith("/auth/login")) body = principal;
     else if (path.endsWith("/auth/logout")) body = { ok: true, message: "Signed out." };
-    else if (path.endsWith("/dashboard")) body = { role: principal.role, employee_count: people.length, pending_leave_count: 0, open_ticket_count: 0, unread_notification_count: 1, leave_remaining: 28 };
+    else if (path.endsWith("/dashboard")) body = { role: principal.role, employee_count: people.length, pending_leave_count: 0, open_ticket_count: 0, unread_notification_count: 1, leave_remaining: 28, pending_reimbursement_count: 0 };
     else if (path.endsWith("/employees") && request.method() === "POST") {
       const data = request.postDataJSON();
       people.push({ id: "e-3", user_id: "u-3", ...data, department: data.department ?? "", manager_employee_id: null });
@@ -67,10 +68,30 @@ async function mockPortal(page: Page, principal: typeof HR | typeof EMPLOYEE = H
       body = requests.at(-1);
     } else if (path.endsWith("/leave/requests")) body = requests;
     else if (path.endsWith("/tickets")) body = [];
+    else if (path.endsWith("/reimbursements")) body = [];
     else if (path.endsWith("/notifications")) body = [{ id: "n-1", title: "Workspace ready", message: "Your company workspace is ready.", kind: "info", is_read: false, created_at: "2026-07-19T00:00:00Z" }];
     else if (path.endsWith("/policies")) body = [{ id: "p-1", filename: "Leave Policy.pdf", content_hash: "hash", chunk_count: 12, created_at: "2026-07-19T00:00:00Z" }];
     else if (path.endsWith("/audit")) body = [{ id: "a-1", action: "company.bootstrapped", entity_type: "company", entity_id: "c-1", actor_name: "Hema Admin", details: {}, created_at: "2026-07-19T00:00:00Z" }];
-    else if (path.endsWith("/assistant")) body = { status: "answered", message: "", claims: [{ text: "Employees receive 18 days of annual leave.", citations: ["Leave Policy.pdf, p. 4"], evidence: [{ label: "Leave Policy.pdf, p. 4", text: "Annual leave entitlement is 18 working days." }] }] };
+    else if (path.endsWith("/assistant/history")) body = [];
+    else if (path.endsWith("/assistant/reset")) body = { ok: true, message: "Assistant conversation cleared." };
+    else if (path.endsWith("/assistant")) {
+      const data = request.postDataJSON();
+      const base = { thread_id: "thread-1", claims: [], action_result: null };
+      if (String(data.question).match(/policy|annual leave/i) && agentStep >= 3) {
+        body = { ...base, status: "answered", message: "", workflow: "", stage: "idle", controls: [], draft: {}, claims: [{ text: "Employees receive 18 days of annual leave.", citations: ["Leave Policy.pdf, p. 4"], evidence: [{ label: "Leave Policy.pdf, p. 4", text: "Annual leave entitlement is 18 working days." }] }] };
+      } else if (data.action === "confirm") {
+        agentStep = 3;
+        body = { ...base, status: "action_completed", message: "Done — your 2-day leave request was submitted for approval.", workflow: "", stage: "idle", controls: [], draft: {}, action_result: { kind: "leave_request", id: "leave-1", status: "pending", label: "Leave · 20 Jul–21 Jul" } };
+      } else if (data.values?.leave_type_id) {
+        agentStep = 2;
+        body = { ...base, status: "confirmation_required", message: "Ready to submit 2 working days of Annual Leave.", workflow: "apply_leave", stage: "awaiting_confirmation", controls: [{ name: "confirmation", kind: "confirmation", label: "Submit?", placeholder: "", required: true, options: [] }], draft: { leave_type: "Annual Leave", start_date: "2026-07-20", end_date: "2026-07-21", working_days: 2, balance_after: 16 } };
+      } else if (data.values?.start_date) {
+        agentStep = 1;
+        body = { ...base, status: "needs_input", message: "Which leave type should I use?", workflow: "apply_leave", stage: "selecting_leave_type", controls: [{ name: "leave_type_id", kind: "select", label: "Leave type", placeholder: "", required: true, options: [{ value: "lt-1", label: "Annual Leave", description: "18 days available" }] }], draft: { duration: 2 } };
+      } else {
+        body = { ...base, status: "needs_input", message: "Choose the first working day of your leave.", workflow: "apply_leave", stage: "collecting_start_date", controls: [{ name: "start_date", kind: "date", label: "Leave start date", placeholder: "", required: true, options: [] }], draft: { duration: 2 } };
+      }
+    }
     else body = { ok: true, message: "Done" };
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   });
@@ -88,14 +109,13 @@ test.describe("HRMS V2 portal", () => {
     await expect(page.getByText("Workspace ready")).toBeVisible();
   });
 
-  test("employee sees only employee-safe navigation and records", async ({ page }) => {
+  test("employee lands in one AI workspace without HR navigation", async ({ page }) => {
     await mockPortal(page, EMPLOYEE);
     await page.goto("/portal");
 
-    await expect(page.getByRole("button", { name: /my profile/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /what can i take care of/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /audit trail/i })).not.toBeVisible();
-    await page.getByRole("button", { name: /my profile/i }).click();
-    await expect(page.getByText("employee@acme.test")).toBeVisible();
+    await expect(page.getByText(/E001 · Developer/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /add employee/i })).not.toBeVisible();
   });
 
@@ -117,22 +137,20 @@ test.describe("HRMS V2 portal", () => {
     await expect(page.getByText("ravi@acme.test")).toBeVisible();
   });
 
-  test("employee can request leave and ask a cited policy question", async ({ page }) => {
+  test("employee can request leave through AI and ask a cited policy question", async ({ page }) => {
     await mockPortal(page, EMPLOYEE);
     await page.goto("/portal");
-    await page.getByRole("button", { name: /^leave$/i }).click();
-    await page.getByRole("button", { name: /request leave/i }).click();
-    await page.locator('select[name="leave_type_id"]').selectOption("lt-1");
-    await page.locator('input[name="start_date"]').fill("2026-07-20");
-    await page.locator('input[name="end_date"]').fill("2026-07-21");
-    await page.getByPlaceholder("Reason (optional)").fill("Family event");
-    await page.getByRole("button", { name: /submit request/i }).click();
-    await expect(page.getByText("Leave request submitted for review.")).toBeVisible();
-    await expect(page.getByText(/2 working day/i)).toBeVisible();
+    await page.getByRole("button", { name: /apply leave/i }).first().click();
+    await page.getByLabel("Leave start date").fill("2026-07-20");
+    await page.getByRole("button", { name: /continue/i }).click();
+    await page.getByLabel("Leave type").selectOption("lt-1");
+    await page.getByRole("button", { name: /continue/i }).click();
+    await expect(page.getByTestId("agent-draft").last()).toContainText("Annual Leave");
+    await page.getByRole("button", { name: /^confirm$/i }).click();
+    await expect(page.getByTestId("agent-action-result")).toContainText("Pending");
 
-    await page.getByRole("button", { name: /ai assistant/i }).click();
-    await page.getByPlaceholder(/ask about your hr information/i).fill("How much annual leave do I get?");
-    await page.getByRole("button", { name: /send question/i }).click();
+    await page.getByLabel("Message AskMyPolicy AI").fill("How much annual leave does policy provide?");
+    await page.getByRole("button", { name: /send message/i }).click();
     await expect(page.getByText("Employees receive 18 days of annual leave.")).toBeVisible();
     await expect(page.getByText("Leave Policy.pdf, p. 4")).toBeVisible();
   });
@@ -160,9 +178,8 @@ test.describe("HRMS V2 portal", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockPortal(page, EMPLOYEE);
     await page.goto("/portal");
-    await page.getByRole("button", { name: /open navigation/i }).click();
-    await expect(page.getByRole("button", { name: /hr helpdesk/i })).toBeVisible();
-    await page.getByRole("button", { name: /hr helpdesk/i }).click();
-    await expect(page.getByRole("heading", { name: /help that doesn’t get lost/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /what can i take care of/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /claim expense/i })).toBeVisible();
+    await expect(page.getByLabel("Message AskMyPolicy AI")).toBeVisible();
   });
 });
