@@ -9,6 +9,7 @@ import pathlib
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -76,6 +77,13 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix="/api")
     app.include_router(chat.router, prefix="/api")
     app.include_router(v2_router)
+
+    # StaticFiles builds an absolute redirect for directory paths.  Behind
+    # Railway's TLS proxy that can incorrectly downgrade `/portal` to HTTP,
+    # so keep this canonical redirect relative to the public origin.
+    @app.get("/portal", include_in_schema=False)
+    async def portal_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/portal/", status_code=307)
 
     # Serve Next.js static export in production (directory created by Docker build)
     static_dir = pathlib.Path("/app/frontend/out")
