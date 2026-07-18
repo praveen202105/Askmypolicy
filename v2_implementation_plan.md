@@ -22,15 +22,15 @@ contracts without a dedicated compatibility decision.
 - [x] Implement notifications and append-only audit events.
 - [x] Implement company policy upload/index persistence.
 - [x] Implement read-only structured-data and policy AI assistant.
-- [ ] Build responsive `/portal` login, onboarding, dashboards, workflows, and
+- [x] Build responsive `/portal` login, onboarding, dashboards, workflows, and
   assistant UI.
-- [ ] Add V1 compatibility tests.
-- [ ] Add critical/high V2 backend tests with isolated databases and mocked AI.
-- [ ] Add Playwright role, workflow, error, empty, and mobile tests.
-- [ ] Run Python coverage, compilation/import, dependency, frontend build, and
+- [x] Add V1 compatibility tests.
+- [x] Add critical/high V2 backend tests with isolated databases and mocked AI.
+- [x] Add Playwright role, workflow, error, empty, and mobile tests.
+- [x] Run Python coverage, compilation/import, dependency, frontend build, and
   full V1/V2 browser suites.
-- [ ] Update README and create `v2_verification_report.md` with actual evidence.
-- [ ] Commit V2 work in feature-scoped commits without changing `v1.0.0`.
+- [x] Update README and create `v2_verification_report.md` with actual evidence.
+- [x] Commit V2 work in feature-scoped commits without changing `v1.0.0`.
 
 ## Completion gate
 
