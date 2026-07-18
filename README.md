@@ -25,14 +25,16 @@ changing the verified V1 application.
 - Employee HR tickets, HR status updates, and private notifications.
 - Append-only company audit events for sensitive actions.
 - Persistent, company-scoped searchable policy documents.
-- A read-only AI assistant for the signed-in employee’s HR data and grounded
-  policy answers with trusted filename/page citations.
+- One LangGraph-powered employee copilot that answers personal HR/policy
+  questions and guides leave, reimbursement, and HR-ticket actions.
+- Typed follow-up controls, persisted conversation drafts, preview/confirmation,
+  and audited execution through the same protected HR service layer.
 - A responsive Next.js portal with real loading, empty, success, and error
   states. No dashboard data or AI answers are hardcoded.
 
-The assistant cannot change HR data, run arbitrary SQL, disclose another
-employee’s information, invent unsupported policy answers, or bypass an audited
-workflow.
+The assistant cannot run arbitrary SQL, disclose another employee’s information,
+invent unsupported policy answers, or bypass confirmation, authorization,
+validation, or the audit trail.
 
 ## V1 policy assistant
 
@@ -67,11 +69,12 @@ FastAPI
 ├── /api/*                    protected V1 contract
 └── /api/v2/*                 HRMS API
     ├── auth / dashboard / employees
-    ├── leave / tickets / notifications / audit
+    ├── leave / reimbursements / tickets / notifications / audit
     ├── persistent company policies
-    └── read-only HR assistant
+    └── LangGraph employee action and knowledge assistant
           |
           +--> SQLAlchemy --> SQLite local / PostgreSQL production
+          +--> LangGraph deterministic action workflows
           +--> local PDF extraction and lexical retrieval
           └--> private Ollama for supported policy synthesis
 ```
@@ -86,6 +89,7 @@ database connection, write tool, arbitrary query tool, or cross-company data.
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS, Lucide icons |
 | Backend | Python 3.14, FastAPI, Uvicorn, Pydantic |
 | Persistence | SQLAlchemy 2, SQLite locally, PostgreSQL via psycopg in production |
+| Agent orchestration | LangGraph with server-persisted workflow state |
 | PDF processing | pypdf |
 | Retrieval | Local Unicode-aware BM25-style ranking |
 | Optional model runtime | Private Ollama with `gemma3:270m` |
@@ -199,8 +203,9 @@ V2 resources are under `/api/v2`:
 | People | `/employees`, `/employees/import/preview`, `/employees/import` |
 | Leave | `/leave/types`, `/leave/balances`, `/leave/requests`, request decision/cancel routes |
 | Helpdesk | `/tickets` and `/tickets/{id}` |
+| Reimbursements | `/reimbursements`, cancellation, and decision routes |
 | Updates/governance | `/notifications`, `/audit` |
-| Knowledge/AI | `/policies`, `/assistant` |
+| Knowledge/AI | `/policies`, `/assistant`, `/assistant/history`, `/assistant/reset` |
 
 Interactive request/response schemas are documented in FastAPI’s `/docs` page.
 
@@ -243,7 +248,9 @@ deduplication, fail-closed AI answers, and desktop/mobile portal flows.
   decisions cannot deduct a balance twice.
 - Policy text and user questions are untrusted data. Citations come from trusted
   backend metadata, not model-written references.
-- The assistant is read-only and refuses cross-employee personal-data requests.
+- Chat writes require a deterministic workflow preview and explicit confirmation;
+  confirmed actions reuse protected service functions and refuse cross-employee
+  data access.
 - Raw policy files, passwords, session tokens, and personal data are not logged.
 
 ## Current Phase-1 limits
@@ -253,7 +260,8 @@ deduplication, fail-closed AI answers, and desktop/mobile portal flows.
 - SQLite is for local evaluation. A durable production rollout should use
   PostgreSQL, managed backups, Alembic migrations, and row-level security.
 - Payroll, attendance hardware, performance scoring, recruitment, benefits
-  administration, and AI-executed HR actions remain outside Phase 1.
+  administration, receipt object storage, and arbitrary AI-executed database
+  actions remain outside the current scope.
 - The private 270M model is intentionally small; deterministic retrieval and
   exact evidence fallback remain the source of truth.
 

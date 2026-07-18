@@ -49,6 +49,20 @@ application so SQLite and PostgreSQL behave consistently.
 - `id`, `company_id`, `employee_id`, `subject`, `description`, `status`
 - optional HR assignee, resolution, timestamps
 
+### ReimbursementClaim
+
+- `id`, `company_id`, `employee_id`, decimal `amount`, `category`
+- `expense_date`, description, optional `receipt_reference`, `status`
+- decision actor/time/note and timestamps
+
+### AgentThread / AgentMessage
+
+- thread: unique `(company_id, user_id)`, active workflow, stage, JSON slot
+  state, timestamps
+- message: `company_id`, `user_id`, thread ID, role, text, serialized validated
+  assistant response, timestamp
+- reset deletes the scoped messages and clears the active draft
+
 ### Notification
 
 - `id`, `company_id`, `user_id`, `title`, `message`, `kind`
@@ -71,6 +85,8 @@ application so SQLite and PostgreSQL behave consistently.
 - Manager and employee must belong to the same company.
 - Leave dates are inclusive weekdays for Phase 1; weekends are excluded.
 - Approved leave consumes balance once. Repeated decisions are idempotent.
+- Only pending reimbursements can be cancelled; a direct manager or HR can
+  decide them, and repeated same decisions are idempotent.
+- Assistant threads and messages are inaccessible outside their company/user.
 - Active requests cannot overlap for the same employee.
 - Audit events are append-only through the application API.
-

@@ -32,9 +32,31 @@ contracts without a dedicated compatibility decision.
 - [x] Update README and create `v2_verification_report.md` with actual evidence.
 - [x] Commit V2 work in feature-scoped commits without changing `v1.0.0`.
 
+## Interactive employee copilot expansion
+
+- [x] Add pinned LangGraph runtime without changing V1 routes or behavior.
+- [x] Add company/user-scoped agent thread and message persistence.
+- [x] Add reimbursement records, validation, cancellation, direct-manager/HR
+  decisions, notifications, audit events, and dashboard counts.
+- [x] Implement deterministic LangGraph workflows for leave, reimbursement,
+  HR tickets, cancellation, knowledge reads, and reset.
+- [x] Require typed missing-field collection, a human-readable preview, and
+  explicit employee confirmation before writes.
+- [x] Dispatch confirmed graph actions through existing transactional services.
+- [x] Replace employee module navigation with one responsive AI-first workspace.
+- [x] Preserve HR/manager modules and add a reimbursement approval queue.
+- [x] Add server-persisted history, quick actions, inline controls, status cards,
+  loading/error states, and conversation reset.
+- [x] Add unit/API authorization and idempotency tests for all graph actions.
+- [x] Add real full-stack Playwright coverage for first login, leave,
+  reimbursement, ticket, HR approval, and responsive UI.
+- [ ] Rerun the complete verification matrix and update actual results.
+- [ ] Deploy the additive schema/application changes to Railway production.
+- [ ] Run a recorded production Playwright journey and inspect service logs.
+
 ## Completion gate
 
-Phase 1 is complete only when every checklist item is checked, all V1 tests pass,
+The expansion is complete only when every checklist item is checked, all V1 tests pass,
 all critical/high V2 edge cases have automated coverage, core Python coverage is
 at least 85%, frontend production build passes, and no real external model call
 is made by tests.

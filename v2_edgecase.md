@@ -25,11 +25,21 @@
 | Duplicate policy upload | Do not create duplicate chunks | High | Company hash dedupe test |
 | Policy question lacks evidence | Fail closed without model invention | Critical | No-evidence assistant test |
 | Assistant asks for another employee | Refuse unless HR-authorized read endpoint exists | Critical | Prompt/privacy test |
-| Prompt asks assistant to write data | Refuse; Phase-1 assistant is read-only | Critical | Action-bypass test |
+| Action request omits required fields | Ask only for missing typed values; create nothing | Critical | Partial leave/claim/ticket workflow tests |
+| User cancels a draft | Clear the active workflow; create no business row | Critical | Cancel-before-confirm integration test |
+| User confirms a draft twice | Execute at most once; second turn cannot duplicate a record | Critical | Confirmation idempotency test |
+| Page reload during workflow | Restore history and active draft from the scoped server thread | High | Rerun/history browser test |
+| Employee clears conversation | Delete own history and clear own draft only | High | Reset isolation test |
+| Underlying cancellation target disappears | Return a structured not-found error, never a 500 | High | Stale-target service test |
+| Invalid/future/old expense | Reject without a claim or audit side effect | Critical | Expense boundary tests |
+| Employee reads another claim | Hide it and reject cancellation | Critical | Reimbursement isolation test |
+| Manager decides unrelated claim | Reject without state change | Critical | Direct-report authorization test |
+| Repeat reimbursement decision | Return the existing same decision without duplicate mutation | Critical | Repeated approval test |
+| Prompt asks assistant to bypass confirmation | Continue to require preview and explicit confirmation | Critical | Action-bypass test |
+| Model suggests a write/tool call | Ignore it; only deterministic graph routes may dispatch approved services | Critical | Prompt/tool-boundary test |
 | Ollama timeout/failure | Return exact cited policy evidence | High | Mocked provider failure test |
 | Database unavailable | V2 reports unavailable; V1 health/routes remain usable | Critical | Compatibility failure test |
 | Concurrent approval | One transaction succeeds; balance deducted once | Critical | Idempotency/service test |
 | Empty dashboard state | Show onboarding guidance, not broken cards | Medium | Browser empty-state test |
 | Mobile viewport | Navigation and forms remain usable | High | Playwright mobile test |
 | V2 logout | V2 session clears; V1 corpus cookie/state unchanged | Critical | Dual-cookie compatibility test |
-
