@@ -2,66 +2,59 @@
 
 ## Verification status
 
-**Passed — 19 July 2026**
+**Passed and deployed — 19 July 2026**
 
-V2 Phase 1 is implemented on branch `v2/hrms-foundation`. V1 remains frozen at
-annotated tag `v1.0.0`; the public V1 deployment was not changed during this
-work.
+The interactive employee copilot is deployed at
+`https://askmypolicy-production.up.railway.app/portal`. V1 remains available at
+`/`; the change is additive. The final Railway deployment is
+`b4bcc034-555d-4153-9e04-d8dc69de8e09`.
 
 ## Implemented requirements
 
-- Additive `/portal` and `/api/v2/*` surfaces; V1 `/` and `/api/*` contracts are
-  unchanged.
-- SQLAlchemy persistence with SQLite for local/test use and psycopg-backed
-  PostgreSQL configuration for production.
-- Company bootstrap, login, logout, hashed opaque sessions, PBKDF2 passwords,
-  expiry/disabled-user checks, and mandatory temporary-password replacement.
-- Company-scoped `hr_admin`, `manager`, and `employee` authorization.
-- Employee directory, individual creation, manager assignment, CSV preview, and
-  all-or-nothing import.
-- Default and HR-configurable leave types, yearly balances, weekday calculation,
-  overlap/insufficient-balance protection, cancellation, direct-manager/HR
-  decisions, and atomic idempotent balance deduction.
-- Private HR tickets, HR status/resolution updates, personal notifications, and
-  append-only company audit events.
-- Persistent company policy documents and page-aware chunks with duplicate hash
-  protection and V1 PDF safety limits.
-- Read-only assistant for the signed-in employee's profile, balances, request
-  status, tickets, and company policies.
-- Policy answers retain application-generated filename/page citations and fail
-  closed when evidence is unavailable. Legal advice, write requests, and another
-  employee's personal-data questions are refused.
-- Responsive desktop/mobile HR portal with role-aware navigation and real API
-  loading, empty, success, and failure states.
+- One responsive employee AI workspace for personal HR reads, grounded policy
+  questions, leave, reimbursements, cancellations, and HR tickets.
+- LangGraph routing and persisted company/user-scoped conversation state.
+- Typed follow-up controls that request only missing workflow values.
+- Human-readable previews and explicit confirmation before every chat write.
+- Confirmed actions dispatched through the existing authorized transactional
+  service layer; the model has no SQL/database tool.
+- Reimbursement persistence, employee cancellation, direct-manager/HR review,
+  notifications, dashboard counts, and append-only audit events.
+- Server-restored conversation history and draft state after page reload, plus a
+  scoped clear-conversation operation.
+- HR/manager dashboards and existing V1/V2 workflows remain available.
+- An offline-safe frontend build that no longer downloads Google fonts during
+  compilation.
 
 ## Acceptance evidence
 
-| Acceptance criterion | Verification evidence | Result |
+| Acceptance criterion | Evidence | Result |
 |---|---|---|
-| V1 remains compatible | All original Python and 13 V1 browser tests pass | Pass |
-| HR company/employee lifecycle | Real API integration tests and non-mocked browser onboarding | Pass |
-| Company and employee isolation | Two-company, role, ticket, notification, and ID-probing tests | Pass |
-| Direct-manager leave approval | Direct-report success and unrelated-manager denial tests | Pass |
-| Balance changes once | Repeat decision and stale concurrent-decision branch tests | Pass |
-| Private tickets/notifications | Owner-scoped list and mark-read denial tests | Pass |
-| Audit mutations | Company-scoped event assertions and duplicate-update idempotency | Pass |
-| Grounded policy answers | Persistent chunk reconstruction and page-citation test | Pass |
-| No-evidence refusal | Missing-policy, unrelated, legal, cross-person, and write-refusal tests | Pass |
-| Desktop/mobile portal | Role, workflow, empty-state, and 390 px viewport Playwright tests | Pass |
+| V1 compatibility | Original PDF/RAG/API and 13 V1 browser checks pass | Pass |
+| Employee AI-only workspace | Role-aware mocked and real-browser assertions | Pass |
+| Missing-field conversation | Leave, expense, and ticket typed-control tests | Pass |
+| Confirmation before writes | API and browser previews; cancel creates no row | Pass |
+| Duplicate confirmation safety | Closed confirmation cannot reopen/duplicate a request | Pass |
+| Persistent draft/history | Browser reload restores the pending leave step | Pass |
+| Authorized execution | Employee/company and unrelated-manager isolation tests | Pass |
+| Reimbursement integrity | Boundary, cancellation, direct-report, HR, and repeat-decision tests | Pass |
+| Grounded policy behavior | Citation/no-evidence/legal/privacy tests remain green | Pass |
+| Production full flow | Recorded Playwright onboarding/action/approval journey | Pass |
+| Production health | V1 and V2 health endpoints plus Railway health check | Pass |
 
-## Automated test results
+## Automated results
 
 ### Python
 
 ```text
-93 passed, 1 deprecation warning in 2.19s
-Total branch-aware coverage: 93.40%
+96 passed, 1 dependency deprecation warning
+Branch-aware coverage: 89.37%
 Required coverage: 85%
 ```
 
-The warning comes from FastAPI's current `TestClient` compatibility shim and
-does not represent an application failure. No real Ollama/OpenAI request occurs
-in the Python suite.
+Every external Ollama request is mocked in automated Python tests. The warning
+is Starlette's current `TestClient` compatibility notice and is not an
+application failure.
 
 ### Frontend production build
 
@@ -72,79 +65,71 @@ TypeScript passed
 Static routes generated: / and /portal
 ```
 
-### Browser tests
+### Local browser suite
 
 ```text
-20 passed in 12.3s
+21 passed in 18.6s
 ```
 
-The browser suite contains 13 protected V1 tests and 7 V2 tests. One V2 test is
-a non-mocked full-stack journey through FastAPI and SQLite: company setup,
-employee creation, logout, employee login, forced password replacement, and
-employee dashboard access.
+This includes a real FastAPI/SQLite journey covering company setup, employee
+creation, forced password replacement, persisted LangGraph leave,
+reimbursement, HR ticket, HR approvals, and V1 compatibility.
 
-### Runtime and dependency checks
+### Recorded production browser suite
 
 ```text
-V1 health: {"ok":true,"ollama_configured":true}
-V2 health: {"ok":true,"database":"connected"}
-Static /portal export: present
-compileall: passed
-pip check: No broken requirements found.
-git diff --check: passed
+1 passed in 31.3s
 ```
 
-Docker was not installed in the verification environment, so an image build was
-not executed locally. The existing multi-stage Dockerfile includes both the
-verified static export and FastAPI package; container build remains a deployment
-gate before promoting V2.
+The run used a uniquely named `prod-verify-*` tenant so no existing production
+company, employee, credential, or workflow was changed. The recording is saved
+as `artifacts/askmypolicy-production-verification.webm`.
+
+## Production verification
+
+- Final deployment: `b4bcc034-555d-4153-9e04-d8dc69de8e09` (`SUCCESS`).
+- V1 health: `{"ok":true,"ollama_configured":true}`.
+- V2 health: `{"ok":true,"database":"connected"}`.
+- Ten-minute post-deploy window: 187 requests, 0 HTTP 5xx, 0% server-error
+  rate, 32 ms p50, 115 ms p95, and 294 ms p99.
+- Resource window: 0.0% current CPU and 15.5% memory utilization at the final
+  sample, both far below Railway service limits.
+- Deployment error log query returned no application errors.
+
+The first live verification attempt identified a PostgreSQL-only optional
+manager bug: an HTML empty string reached a foreign key column. The service now
+normalizes an empty manager to SQL `NULL`; a regression test was added, all
+tests were rerun, and the fix was redeployed before the passing recorded run.
 
 ## Critical/high edge cases covered
 
-- Duplicate company, email, code, CSV rows, and policy document.
-- Wrong password, expired/revoked session, disabled user, weak/temporary
-  password, V1/V2 cookie separation, and logout.
-- Cross-company access, employee-to-HR endpoint calls, unrelated-manager leave
-  decisions, private ticket access, and private notification updates.
-- UTF-8/header/row CSV errors and atomic rollback when any row conflicts.
-- Reversed dates, weekends-only dates, past dates, insufficient balance,
-  overlap, approved cancellation, repeat approval, and stale concurrent approval.
-- Empty/corrupt/wrong-type/protected/scanned/image-only/oversized PDFs through
-  the shared V1 ingestion suite; V2 corrupt and duplicate upload integration.
-- Missing evidence, fabricated/unsupported citations, provider failure fallback,
-  legal advice, policy bypass/prompt injection, AI write requests, and named
-  cross-employee questions.
-- Database startup failure with V1 health remaining available.
-- Desktop and mobile navigation, browser empty states, API errors, CSV preview,
-  leave setup/request, cited assistant answer, and first-login password flow.
+- Orphan or repeated confirmation, edit, and cancellation UI events.
+- Missing, invalid, past, weekend, future, and over-limit workflow values.
+- Cancel/reset before confirmation and persisted state after a rerun.
+- Cross-company, cross-employee, and unrelated-manager record probing.
+- Reimbursement future/one-year-old boundaries, pending-only cancellation,
+  direct-report authorization, and repeat decisions.
+- Empty optional manager assignment on PostgreSQL.
+- Missing policy evidence, legal requests, prompt injection, fabricated source
+  IDs, unsupported citations, provider errors, and confidential-person queries.
+- PDF corruption, encryption, scanning/images, type/signature, size, Unicode,
+  multilingual, table, duplicate, and partial-text cases through V1 coverage.
+- Production login/session cookies, forced password replacement, real writes,
+  approvals, page reload, static assets, database connectivity, and logs.
 
-## Known Phase-1 limitations
+## Known limitations
 
-- OCR, exact complex-table reconstruction, email delivery, password-reset email,
-  MFA, SSO, payroll, recruitment, benefits administration, and AI write actions
-  are outside Phase 1.
-- SQLite is suitable for local evaluation, not horizontally scaled production.
-- Startup schema creation is intentionally simple for Phase 1. Production
-  promotion requires Alembic migrations, managed PostgreSQL backups, row-level
-  security, observability, and load/concurrency testing against PostgreSQL.
-- Uploaded policy bytes are transformed into persistent text/chunks, but object
-  storage and document version/retention workflows are future work.
-- The browser-control surface used for manual interactive visual inspection was
-  unavailable. Rendered desktop/mobile behavior was verified through 20 real
-  Chromium tests, including a full-stack journey.
-
-## Future improvements
-
-- PostgreSQL row-level security and Alembic migration history.
-- MFA/SSO, account recovery, invitation email, and forced session revocation.
-- Object storage, policy versioning, retention schedules, and OCR workers.
-- Pagination, search filters, manager reassignment, balance adjustment workflows,
-  holiday calendars, half-day leave, and configurable accrual.
-- Payroll/attendance/benefit modules only after separate requirements, privacy,
-  and authorization reviews.
-- Larger private model or provider abstraction with measured retrieval/answer
-  evaluation, while keeping all AI actions read-only until explicit approval
-  workflows exist.
+- Reimbursement stores an optional receipt reference; binary receipt upload and
+  object storage are not included yet.
+- Action intent recognition is deliberately bounded to supported workflows and
+  English/Hinglish vocabulary; arbitrary database actions remain unavailable.
+- OCR and exact complex-table reconstruction are not included.
+- Email delivery, password reset, MFA, SSO, payroll, attendance, recruitment,
+  performance, and benefits administration remain outside this release.
+- Startup schema creation is additive and suitable for the controlled pilot;
+  future schema changes should move to Alembic migrations and PostgreSQL RLS.
+- Production verification tenants are isolated and retained as auditable test
+  records because no destructive tenant-delete workflow exists.
 
 ## Exact commands
 
@@ -158,7 +143,7 @@ cp .env.example .env
 python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal:
+In another terminal:
 
 ```bash
 cd frontend
@@ -168,19 +153,29 @@ npm run dev
 
 Open `http://localhost:3000/portal`.
 
-### Re-run verification
+### Re-run local verification
 
 ```bash
 source .venv/bin/activate
-python -m pytest --cov=askmypolicy --cov=backend.v2 --cov-report=term-missing --cov-fail-under=85
+python -m pytest --cov=askmypolicy --cov=backend --cov-report=term-missing --cov-branch --cov-fail-under=85
 python -m compileall -q askmypolicy backend tests
 python -m pip check
 git diff --check
 
 cd frontend
 NEXT_STATIC_EXPORT=1 npm run build
-npm run test:e2e
+npx playwright test --project=chromium
 ```
 
-The browser command expects FastAPI on port 8000 and Next.js on port 3000.
+### Re-run recorded production verification
 
+```bash
+cd frontend
+PLAYWRIGHT_BASE_URL=https://askmypolicy-production.up.railway.app \
+PLAYWRIGHT_VIDEO=1 RUN_PRODUCTION_E2E=1 \
+npx playwright test e2e/production-agent.spec.ts \
+  --project=chromium --output=production-test-results
+```
+
+`PLAYWRIGHT_HOST_IP` is optional and is used only when the local DNS resolver
+cannot resolve the Railway hostname.

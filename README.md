@@ -9,10 +9,11 @@ changing the verified V1 application.
 - V2 HR portal: `/portal`
 - V1 release tag: `v1.0.0`
 - V2 development branch: `v2/hrms-foundation`
-- Current public V1: https://askmypolicy-production.up.railway.app
+- Production: https://askmypolicy-production.up.railway.app
 
-> The V2 branch has not replaced the public V1 deployment. AskMyPolicy can
-> summarize company policy, but it does not provide legal advice.
+V1 remains available at `/` and the deployed V2 HR portal is available at
+`/portal`. AskMyPolicy can summarize company policy, but it does not provide
+legal advice.
 
 ## What V2 adds
 

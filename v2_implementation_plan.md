@@ -50,9 +50,9 @@ contracts without a dedicated compatibility decision.
 - [x] Add unit/API authorization and idempotency tests for all graph actions.
 - [x] Add real full-stack Playwright coverage for first login, leave,
   reimbursement, ticket, HR approval, and responsive UI.
-- [ ] Rerun the complete verification matrix and update actual results.
-- [ ] Deploy the additive schema/application changes to Railway production.
-- [ ] Run a recorded production Playwright journey and inspect service logs.
+- [x] Rerun the complete verification matrix and update actual results.
+- [x] Deploy the additive schema/application changes to Railway production.
+- [x] Run a recorded production Playwright journey and inspect service logs.
 
 ## Completion gate
 
