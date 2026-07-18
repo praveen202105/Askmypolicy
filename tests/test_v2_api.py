@@ -102,6 +102,22 @@ def test_auth_bootstrap_login_change_password_logout(v2_client):
     created = bootstrap(client)
     assert created.status_code == 201
     assert created.json()["role"] == "hr_admin"
+    no_manager = client.post(
+        "/api/v2/employees",
+        json={
+            "full_name": "No Manager Employee",
+            "email": "no-manager@acme.test",
+            "employee_code": "E000",
+            "role": "employee",
+            "temporary_password": "StrongPass123",
+            "department": "Engineering",
+            "job_title": "Developer",
+            "join_date": "2026-01-05",
+            "manager_employee_id": "",
+        },
+    )
+    assert no_manager.status_code == 201
+    assert no_manager.json()["manager_employee_id"] is None
     v1_cookie = client.cookies.get("session_id")
     assert v1_cookie
     assert client.get("/api/v2/dashboard").json()["leave_remaining"] == 28

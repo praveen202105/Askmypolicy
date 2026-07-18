@@ -167,13 +167,14 @@ def create_employee_record(
     *,
     must_change_password: bool = True,
 ) -> Employee:
+    manager_employee_id = body.manager_employee_id or None
     if not password_is_strong(body.temporary_password):
         raise problem(
             422,
             "weak_password",
             "Password must be 10–128 characters and include uppercase, lowercase, and a number.",
         )
-    _validate_manager(db, company_id, body.manager_employee_id)
+    _validate_manager(db, company_id, manager_employee_id)
     if db.scalar(
         select(User.id).where(User.company_id == company_id, User.email == body.email)
     ):
@@ -201,7 +202,7 @@ def create_employee_record(
         user_id=user.id,
         employee_code=code,
         department_id=department.id if department else None,
-        manager_employee_id=body.manager_employee_id,
+        manager_employee_id=manager_employee_id,
         job_title=body.job_title.strip(),
         join_date=body.join_date,
     )
