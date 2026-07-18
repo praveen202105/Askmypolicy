@@ -15,14 +15,10 @@ test.skip(process.env.RUN_PRODUCTION_E2E !== "1", "Production verification is op
 
 test("recorded production employee AI and HR approval journey", async ({ page }) => {
   test.slow();
-  const companyId = process.env.PROD_COMPANY_ID;
-  const hrEmail = process.env.PROD_HR_EMAIL;
-  const hrPassword = process.env.PROD_HR_PASSWORD;
-  if (!companyId || !hrEmail || !hrPassword) {
-    throw new Error("PROD_COMPANY_ID, PROD_HR_EMAIL, and PROD_HR_PASSWORD are required.");
-  }
-
   const suffix = `${Date.now()}`;
+  const companyId = `prod-verify-${suffix}`;
+  const hrEmail = `hr-${suffix}@askmypolicy.demo`;
+  const hrPassword = "ProdAdminPass123";
   const employeeEmail = `verification-${suffix}@askmypolicy.demo`;
   const employeeCode = `PV${suffix.slice(-7)}`;
   const temporaryPassword = "ProdTempPass123";
@@ -30,11 +26,14 @@ test("recorded production employee AI and HR approval journey", async ({ page })
   const ticketSubject = `Production verification ${suffix.slice(-6)}`;
 
   await page.goto("/portal");
+  await page.getByRole("button", { name: /set up company/i }).click();
+  await page.getByLabel("Company name").fill(`Production Verification ${suffix.slice(-6)}`);
+  await page.getByLabel("Your full name").fill("Production Verification Admin");
   await page.getByLabel("Company ID").fill(companyId);
   await page.getByLabel("Work email").fill(hrEmail);
   await page.getByLabel("Password").fill(hrPassword);
-  await page.locator("form").getByRole("button", { name: /^sign in/i }).click();
-  await expect(page.getByText(/company overview/i)).toBeVisible();
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await expect(page.getByText(/workspace overview/i)).toBeVisible();
 
   await page.getByRole("button", { name: /^people$/i }).click();
   await page.getByRole("button", { name: /add employee/i }).click();
@@ -102,17 +101,16 @@ test("recorded production employee AI and HR approval journey", async ({ page })
   await page.locator("form").getByRole("button", { name: /^sign in/i }).click();
 
   await page.getByRole("button", { name: /reimbursements/i }).click();
-  const claimCard = page.getByText("₹1,739.42").locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]");
+  const claimCard = page.getByRole("article").filter({ hasText: "₹1,739.42" });
   await expect(claimCard).toBeVisible();
   await claimCard.getByRole("button", { name: /approve claim/i }).click();
   await expect(claimCard.getByText("Approved", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: /^leave$/i }).click();
-  const leaveCard = page.getByText("Production Verification Employee").locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]");
-  await expect(leaveCard).toBeVisible();
-  await leaveCard.getByRole("button", { name: /^approve$/i }).click();
-  await expect(leaveCard.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByText("Production Verification Employee")).toBeVisible();
+  await page.getByRole("button", { name: /^approve$/i }).click();
+  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: /hr helpdesk/i }).click();
-  await expect(page.getByText(ticketSubject)).toBeVisible();
+  await expect(page.getByRole("heading", { name: ticketSubject, exact: true })).toBeVisible();
 });

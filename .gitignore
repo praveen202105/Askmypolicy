@@ -12,3 +12,5 @@ htmlcov/
 .claude/
 frontend/test-results/
 frontend/playwright-report/
+frontend/production-test-results/
+artifacts/*.webm

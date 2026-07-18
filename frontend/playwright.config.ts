@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
+const hostIp = process.env.PLAYWRIGHT_HOST_IP;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
@@ -8,7 +11,10 @@ export default defineConfig({
   // workers keep session-cookie integration checks deterministic.
   workers: 1,
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
+    baseURL,
+    launchOptions: hostIp
+      ? { args: [`--host-resolver-rules=MAP ${new URL(baseURL).hostname} ${hostIp}`] }
+      : undefined,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     video: process.env.PLAYWRIGHT_VIDEO === "1" ? "on" : "off",
