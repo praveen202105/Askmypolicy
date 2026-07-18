@@ -9,7 +9,7 @@ import re
 from datetime import date, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -201,6 +201,14 @@ def create_employee_record(
     db.add(employee)
     db.flush()
     allocate_balances(db, company_id, employee.id)
+    notify(
+        db,
+        company_id,
+        user.id,
+        "Welcome to your HR workspace",
+        "Your employee profile and leave balances are ready. Change your temporary password when you first sign in.",
+        "account",
+    )
     return employee
 
 
@@ -241,6 +249,12 @@ def parse_employee_csv(data: bytes) -> tuple[list[EmployeeCreateRequest], list[s
             errors.append(f"Row {index}: {str(exc).splitlines()[0]}")
     if not rows and not errors:
         errors.append("The CSV has no employee rows.")
+    emails = [item.email for item in requests]
+    codes = [item.employee_code.strip().upper() for item in requests]
+    if len(set(emails)) != len(emails):
+        errors.append("The CSV contains duplicate email addresses.")
+    if len(set(codes)) != len(codes):
+        errors.append("The CSV contains duplicate employee codes.")
     return requests, errors, rows
 
 
@@ -262,6 +276,8 @@ def create_leave_request(
     db: Session, principal: Principal, body: LeaveRequestCreate
 ) -> LeaveRequest:
     days = working_days(body.start_date, body.end_date)
+    if body.start_date < date.today():
+        raise problem(422, "leave_date_in_past", "Leave cannot start in the past.")
     leave_type = db.scalar(
         select(LeaveType).where(
             LeaveType.id == body.leave_type_id,
@@ -357,6 +373,22 @@ def decide_leave(
         if request.status == decision:
             return request
         raise problem(409, "leave_already_decided", "This leave request has already been decided.")
+    claimed = db.execute(
+        update(LeaveRequest)
+        .where(LeaveRequest.id == request.id, LeaveRequest.status == "pending")
+        .values(
+            status=decision,
+            decided_by_user_id=principal.user.id,
+            decided_at=utcnow(),
+            decision_note=note.strip(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.refresh(request)
+        if request.status == decision:
+            return request
+        raise problem(409, "leave_already_decided", "This leave request has already been decided.")
     if decision == "approved":
         balance = db.scalar(
             select(LeaveBalance).where(
@@ -414,4 +446,3 @@ def commit_or_conflict(db: Session, message: str = "This record already exists."
     except IntegrityError as exc:
         db.rollback()
         raise problem(409, "duplicate_record", message) from exc
-

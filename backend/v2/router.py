@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 from datetime import date
 from functools import partial
 
@@ -12,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from askmypolicy.models import Chunk, IndexedCorpus, SourceLocation, UploadedDocument
+from askmypolicy.errors import AppError, QuestionError
 from askmypolicy.presentation import prepare_answer
 from askmypolicy.rag import ask_question, index_documents
 from askmypolicy.session import compute_upload_signature
@@ -40,6 +43,7 @@ from .schemas import (
     AssistantResponse,
     AuditResponse,
     BootstrapRequest,
+    ChangePasswordRequest,
     DashboardResponse,
     EmployeeCreateRequest,
     EmployeeResponse,
@@ -202,6 +206,25 @@ def login(body: LoginRequest, response: Response, db: DatabaseSession) -> Princi
 @router.get("/auth/me", response_model=PrincipalResponse)
 def me(principal: CurrentPrincipal, db: DatabaseSession) -> PrincipalResponse:
     return _principal_response(db, principal)
+
+
+@router.post("/auth/change-password", response_model=OkResponse)
+def change_password(
+    body: ChangePasswordRequest,
+    principal: CurrentPrincipal,
+    db: DatabaseSession,
+) -> OkResponse:
+    if not verify_password(body.current_password, principal.user.password_hash):
+        raise problem(400, "incorrect_current_password", "The current password is incorrect.")
+    if not password_is_strong(body.new_password):
+        raise problem(422, "weak_password", "Password must be 10–128 characters and include uppercase, lowercase, and a number.")
+    if verify_password(body.new_password, principal.user.password_hash):
+        raise problem(422, "password_unchanged", "Choose a new password that is different from the current password.")
+    principal.user.password_hash = hash_password(body.new_password)
+    principal.user.must_change_password = False
+    audit(db, principal.company.id, principal.user.id, "auth.password_changed", "user", principal.user.id)
+    db.commit()
+    return OkResponse(message="Password updated.")
 
 
 @router.post("/auth/logout", response_model=OkResponse)
@@ -444,6 +467,10 @@ def update_ticket(ticket_id: str, body: TicketUpdateRequest, principal: CurrentP
     item = db.scalar(select(HRTicket).where(HRTicket.id == ticket_id, HRTicket.company_id == principal.company.id))
     if item is None:
         raise problem(404, "ticket_not_found", "HR ticket not found.")
+    if item.status == body.status and item.resolution == body.resolution.strip():
+        return _ticket_response(db, item)
+    if item.status == "closed":
+        raise problem(409, "ticket_closed", "A closed HR ticket cannot be changed.")
     item.status = body.status
     item.resolution = body.resolution.strip()
     item.assigned_to_user_id = principal.user.id
@@ -491,16 +518,39 @@ async def upload_policies(
     files: list[UploadFile] = File(...),
     settings=Depends(get_settings),
 ) -> list[PolicyResponse]:
-    created: list[PolicyDocumentRecord] = []
+    if len(files) > settings.max_files:
+        raise problem(422, "too_many_files", f"Upload no more than {settings.max_files} PDFs at a time.")
+    pending_uploads: list[UploadedDocument] = []
+    total_bytes = 0
     for file in files:
-        upload = UploadedDocument(filename=file.filename or "policy.pdf", mime_type=file.content_type or "", data=await file.read())
+        data = await file.read()
+        total_bytes += len(data)
+        pending_uploads.append(
+            UploadedDocument(
+                filename=file.filename or "policy.pdf",
+                mime_type=file.content_type or "",
+                data=data,
+            )
+        )
+    if total_bytes > settings.max_total_bytes:
+        raise problem(422, "corpus_too_large", "The selected policy PDFs exceed the total upload limit.")
+    created: list[PolicyDocumentRecord] = []
+    for upload in pending_uploads:
         signature = compute_upload_signature((upload,))
-        if db.scalar(select(PolicyDocumentRecord.id).where(PolicyDocumentRecord.company_id == principal.company.id, PolicyDocumentRecord.content_hash == signature)):
+        content_hash = hashlib.sha256(upload.data).hexdigest()
+        if db.scalar(select(PolicyDocumentRecord.id).where(PolicyDocumentRecord.company_id == principal.company.id, PolicyDocumentRecord.content_hash == content_hash)):
             continue
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, partial(index_documents, (upload,), signature, settings))
+        try:
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, partial(index_documents, (upload,), signature, settings))
+        except AppError as exc:
+            raise problem(422, exc.code, exc.user_message, retryable=exc.retryable) from exc
         source_document = result.corpus.documents[0]
-        record = PolicyDocumentRecord(company_id=principal.company.id, filename=source_document.filename, content_hash=source_document.content_hash)
+        record = PolicyDocumentRecord(
+            company_id=principal.company.id,
+            filename=source_document.filename,
+            content_hash=content_hash,
+        )
         db.add(record)
         db.flush()
         for chunk in result.corpus.chunks:
@@ -518,7 +568,27 @@ _WRITE_WORDS = {"apply", "approve", "cancel", "change", "create", "delete", "rej
 
 def _local_assistant(db: Session, principal: Principal, question: str) -> AssistantResponse | None:
     lowered = question.casefold()
-    words = set(lowered.replace("?", "").split())
+    words = set(re.findall(r"[\w-]+", lowered))
+    other_people = db.scalars(
+        select(User).where(
+            User.company_id == principal.company.id,
+            User.id != principal.user.id,
+            User.is_active.is_(True),
+        )
+    )
+    for other in other_people:
+        full_name = other.full_name.casefold()
+        first_name = full_name.split()[0] if full_name.split() else ""
+        if full_name in lowered or (len(first_name) >= 3 and first_name in words):
+            return AssistantResponse(
+                status="out_of_scope",
+                message="I can’t reveal another employee’s personal HR information. Ask about your own records or contact HR through the helpdesk.",
+            )
+    if words.intersection({"attorney", "court", "lawyer", "lawsuit"}) or "legal advice" in lowered:
+        return AssistantResponse(
+            status="legal_advice_refused",
+            message="I can summarize directly supported company policy language, but I can’t provide legal advice or legal interpretation.",
+        )
     if words.intersection(_WRITE_WORDS):
         return AssistantResponse(status="read_only", message="I can explain your HR information, but I can't make changes. Use the relevant portal form so the action is reviewed and audited.")
     if "leave" in lowered and any(term in lowered for term in ("balance", "remaining", "left")):
@@ -551,7 +621,12 @@ async def assistant(body: AssistantRequest, principal: CurrentPrincipal, db: Dat
     chunks = tuple(Chunk(source_id=c.source_id, text=c.text, text_hash=c.text_hash, locations=(SourceLocation(document_id=d.id, filename=d.filename, page_number=c.page_number),)) for c, d in rows)
     corpus = IndexedCorpus(signature=principal.company.id, documents=(), chunks=chunks)
     loop = asyncio.get_running_loop()
-    answer = await loop.run_in_executor(None, partial(ask_question, corpus, body.question, (), gateway, settings))
+    try:
+        answer = await loop.run_in_executor(None, partial(ask_question, corpus, body.question, (), gateway, settings))
+    except QuestionError as exc:
+        raise problem(422, exc.code, exc.user_message, retryable=exc.retryable) from exc
+    except AppError as exc:
+        raise problem(502, exc.code, exc.user_message, retryable=exc.retryable) from exc
     rendered = prepare_answer(answer)
     response = AssistantResponse(status=rendered.status, message=rendered.message, claims=[AssistantClaimResponse(text=claim.text, citations=list(claim.citations), evidence=[{"label": e.label, "text": e.text} for e in claim.evidence]) for claim in rendered.claims])
     audit(db, principal.company.id, principal.user.id, "assistant.queried", "assistant", "", {"status": response.status})

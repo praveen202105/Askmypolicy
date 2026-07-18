@@ -4,7 +4,7 @@ addopts = "-ra --strict-markers"
 
 [tool.coverage.run]
 branch = true
-source = ["askmypolicy"]
+source = ["askmypolicy", "backend.v2"]
 
 [tool.coverage.report]
 show_missing = true

@@ -36,6 +36,11 @@ class LoginRequest(BaseModel):
     _email = field_validator("email")(_normalize_email)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 class PrincipalResponse(BaseModel):
     user_id: str
     company_id: str
@@ -217,4 +222,3 @@ class OkResponse(BaseModel):
 class HealthResponse(BaseModel):
     ok: bool
     database: str
-

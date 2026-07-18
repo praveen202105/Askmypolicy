@@ -91,6 +91,20 @@ def get_principal(request: Request, db: DatabaseSession) -> Principal:
     )
     if user is None or company is None or employee is None:
         raise unauthorized
+    password_change_paths = {
+        "/api/v2/auth/me",
+        "/api/v2/auth/logout",
+        "/api/v2/auth/change-password",
+    }
+    if user.must_change_password and request.url.path not in password_change_paths:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error_code": "password_change_required",
+                "message": "Change your temporary password before continuing.",
+                "retryable": False,
+            },
+        )
     return Principal(user=user, company=company, employee=employee)
 
 
@@ -111,4 +125,3 @@ def require_roles(*roles: str):
         return principal
 
     return dependency
-
