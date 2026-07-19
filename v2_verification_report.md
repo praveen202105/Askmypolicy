@@ -68,7 +68,7 @@ Static routes generated: / and /portal
 ### Local browser suite
 
 ```text
-21 passed in 18.6s
+21 passed; 1 production-only test skipped by default
 ```
 
 This includes a real FastAPI/SQLite journey covering company setup, employee
