@@ -206,21 +206,50 @@ def _detect_node(state: WorkflowState) -> dict[str, Any]:
     status_words = ("status", "balance", "remaining", "left", "show", "list", "history")
     wants_cancel = any(word in lowered for word in ("cancel", "withdraw"))
 
+    # Topic words alone are questions, not permission to mutate HR records.  An
+    # employee asking "leave?" or "what is the reimbursement limit?" should be
+    # sent to grounded policy retrieval.  Start a workflow only when the user
+    # expresses an action (or supplies the compact amount/duration shorthand the
+    # interactive assistant advertises).
+    wants_leave_action = bool(
+        re.search(r"\b(?:apply|book|request|take|want|need)\b", lowered)
+        or _parse_duration(lowered)
+    )
+    wants_reimbursement_action = bool(
+        re.search(r"\b(?:reimburse|claim|file|submit|create)\b", lowered)
+        or "reimburse me" in lowered
+    )
+    wants_ticket_action = bool(
+        re.search(r"\b(?:raise|create|open|submit|want|need)\b", lowered)
+    )
+
     if any(word in lowered for word in leave_words) and wants_cancel:
         return {"route": "cancel_leave", "workflow": "cancel_leave", "stage": "collecting", "slots": {}}
     if any(word in lowered for word in reimbursement_words) and wants_cancel:
         return {"route": "cancel_reimbursement", "workflow": "cancel_reimbursement", "stage": "collecting", "slots": {}}
-    if any(word in lowered for word in leave_words) and not any(word in lowered for word in status_words):
+    if (
+        any(word in lowered for word in leave_words)
+        and wants_leave_action
+        and not any(word in lowered for word in status_words)
+    ):
         duration = _parse_duration(lowered)
         slots: dict[str, str | int | float] = {}
         if duration:
             slots["duration"] = duration
         return {"route": "apply_leave", "workflow": "apply_leave", "stage": "collecting", "slots": slots}
-    if any(word in lowered for word in reimbursement_words) and not any(word in lowered for word in status_words):
+    if (
+        any(word in lowered for word in reimbursement_words)
+        and wants_reimbursement_action
+        and not any(word in lowered for word in status_words)
+    ):
         amount = _parse_amount(lowered)
         slots = {"amount": float(amount)} if amount else {}
         return {"route": "submit_reimbursement", "workflow": "submit_reimbursement", "stage": "collecting", "slots": slots}
-    if any(word in lowered for word in ticket_words) and not any(word in lowered for word in status_words):
+    if (
+        any(word in lowered for word in ticket_words)
+        and wants_ticket_action
+        and not any(word in lowered for word in status_words)
+    ):
         return {"route": "create_hr_ticket", "workflow": "create_hr_ticket", "stage": "collecting", "slots": {}}
     return {"route": "knowledge"}
 

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from sqlalchemy import select
 
 from askmypolicy.models import (
@@ -614,6 +616,46 @@ def test_policy_upload_deduplication_and_grounded_assistant(v2_client, monkeypat
     assert body["status"] == "answered"
     assert "45 working days" in body["claims"][0]["text"]
     assert body["claims"][0]["citations"] == ["notice.pdf, p. 3"]
+
+
+def test_searchable_sample_policy_answers_with_verified_page_citation(v2_client, fake_gateway):
+    client = v2_client
+    bootstrap(client)
+    policy_path = (
+        Path(__file__).resolve().parents[1]
+        / "output"
+        / "pdf"
+        / "AskMyPolicy-Sample-Employee-Policy.pdf"
+    )
+    assert len(PdfReader(policy_path).pages) == 3
+
+    with policy_path.open("rb") as policy_file:
+        uploaded = client.post(
+            "/api/v2/policies",
+            files=[
+                (
+                    "files",
+                    (policy_path.name, policy_file, "application/pdf"),
+                )
+            ],
+        )
+
+    assert uploaded.status_code == 201
+    assert uploaded.json()[0]["chunk_count"] >= 3
+    answer = client.post(
+        "/api/v2/assistant",
+        json={"question": "What is the travel reimbursement limit?"},
+    )
+    assert answer.status_code == 200
+    body = answer.json()
+    assert body["status"] == "answered"
+    claim_text = " ".join(body["claims"][0]["text"].split())
+    assert "INR 2,500 per approved trip" in claim_text
+    assert body["claims"][0]["citations"] == [
+        "AskMyPolicy-Sample-Employee-Policy.pdf, p. 2"
+    ]
+    assert fake_gateway.answer_calls == []
+    assert fake_gateway.audit_calls == []
 
 
 def test_v2_database_failure_does_not_break_v1(monkeypatch):
