@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import path from "node:path";
 
 function isoDate(value: Date) {
   return value.toISOString().slice(0, 10);
@@ -11,7 +12,7 @@ function nextWeekday() {
   return isoDate(value);
 }
 
-test("real LangGraph employee actions and HR approvals", async ({ page }) => {
+test("real LangGraph actions, grounded policy answer, and HR approvals", async ({ page }) => {
   const suffix = `${Date.now()}`;
   const slug = `agent-${suffix}`;
   const hrEmail = `hr-${suffix}@example.test`;
@@ -25,6 +26,15 @@ test("real LangGraph employee actions and HR approvals", async ({ page }) => {
   await page.getByLabel("Work email").fill(hrEmail);
   await page.getByLabel("Password").fill("StrongPass123");
   await page.getByRole("button", { name: /create workspace/i }).click();
+
+  await page.getByRole("button", { name: /^policies$/i }).click();
+  const samplePolicy = path.resolve(
+    process.cwd(),
+    "../output/pdf/AskMyPolicy-Sample-Employee-Policy.pdf",
+  );
+  await page.locator('input[type="file"][accept*="pdf"]').setInputFiles(samplePolicy);
+  await expect(page.getByText("AskMyPolicy-Sample-Employee-Policy.pdf")).toBeVisible();
+  await expect(page.getByText("Indexed & active")).toBeVisible();
 
   await page.getByRole("button", { name: /^people$/i }).click();
   await page.getByRole("button", { name: /add employee/i }).click();
@@ -80,6 +90,12 @@ test("real LangGraph employee actions and HR approvals", async ({ page }) => {
   await page.getByRole("button", { name: /continue/i }).click();
   await page.getByRole("button", { name: /^confirm$/i }).click();
   await expect(page.getByTestId("agent-action-result").last()).toContainText("Payslip correction");
+
+  await page.getByLabel("Message AskMyPolicy AI").fill("What is the travel reimbursement limit?");
+  await page.getByRole("button", { name: /send message/i }).click();
+  await expect(page.getByRole("paragraph").filter({ hasText: /maximum reimbursable amount[\s\S]*INR 2,500[\s\S]*per approved trip/i }).first()).toBeVisible();
+  await expect(page.getByText("AskMyPolicy-Sample-Employee-Policy.pdf, p. 2")).toBeVisible();
+  await expect(page.getByText("View supporting text").last()).toBeVisible();
 
   await page.getByRole("button", { name: /sign out/i }).first().click();
   await page.getByLabel("Company ID").fill(slug);

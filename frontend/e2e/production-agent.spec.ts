@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import path from "node:path";
 
 function isoDate(value: Date) {
   return value.toISOString().slice(0, 10);
@@ -13,7 +14,7 @@ function futureWeekday(daysAhead: number) {
 
 test.skip(process.env.RUN_PRODUCTION_E2E !== "1", "Production verification is opt-in.");
 
-test("recorded production employee AI and HR approval journey", async ({ page }) => {
+test("recorded production employee AI, policy, and HR approval journey", async ({ page }) => {
   test.slow();
   const suffix = `${Date.now()}`;
   const companyId = `prod-verify-${suffix}`;
@@ -34,6 +35,15 @@ test("recorded production employee AI and HR approval journey", async ({ page })
   await page.getByLabel("Password").fill(hrPassword);
   await page.getByRole("button", { name: /create workspace/i }).click();
   await expect(page.getByText(/workspace overview/i)).toBeVisible();
+
+  await page.getByRole("button", { name: /^policies$/i }).click();
+  const samplePolicy = path.resolve(
+    process.cwd(),
+    "../output/pdf/AskMyPolicy-Sample-Employee-Policy.pdf",
+  );
+  await page.locator('input[type="file"][accept*="pdf"]').setInputFiles(samplePolicy);
+  await expect(page.getByText("AskMyPolicy-Sample-Employee-Policy.pdf")).toBeVisible();
+  await expect(page.getByText("Indexed & active")).toBeVisible();
 
   await page.getByRole("button", { name: /^people$/i }).click();
   await page.getByRole("button", { name: /add employee/i }).click();
@@ -93,6 +103,12 @@ test("recorded production employee AI and HR approval journey", async ({ page })
   await page.getByLabel("Message AskMyPolicy AI").fill("What is my leave balance?");
   await page.getByRole("button", { name: /send message/i }).click();
   await expect(page.getByText(/leave balance/i).last()).toBeVisible();
+
+  await page.getByLabel("Message AskMyPolicy AI").fill("What is the travel reimbursement limit?");
+  await page.getByRole("button", { name: /send message/i }).click();
+  await expect(page.getByRole("paragraph").filter({ hasText: /maximum reimbursable amount[\s\S]*INR 2,500[\s\S]*per approved trip/i }).first()).toBeVisible();
+  await expect(page.getByText("AskMyPolicy-Sample-Employee-Policy.pdf, p. 2")).toBeVisible();
+  await expect(page.getByText("View supporting text").last()).toBeVisible();
 
   await page.getByRole("button", { name: /sign out/i }).first().click();
   await page.getByLabel("Company ID").fill(companyId);
