@@ -259,6 +259,11 @@ authorization, private tickets and notifications, audit events, policy
 deduplication, fail-closed AI answers, a real searchable PDF response with an
 exact page citation, and desktop/mobile portal flows.
 
+The opt-in production recording uses a unique realistic fictional company and
+one continuous HR → employee → manager → HR → employee journey. Set
+`PLAYWRIGHT_SLOW_MO=100` with `PLAYWRIGHT_VIDEO=1` for a readable video; the
+exact command and covered sections are recorded in `v2_verification_report.md`.
+
 ## Security and privacy
 
 - Every V2 business record is company-scoped; employee-level queries apply an

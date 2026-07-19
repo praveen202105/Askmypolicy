@@ -7,7 +7,7 @@
 The interactive employee copilot is deployed at
 `https://askmypolicy-production.up.railway.app/portal`. V1 remains available at
 `/`; the change is additive. The final Railway deployment is
-`ab2e9f72-ddab-412b-924d-75a57ec814f9`.
+`b1ea518e-4a46-4ea5-aba6-929f6146acbc`.
 
 ## Implemented requirements
 
@@ -30,6 +30,8 @@ The interactive employee copilot is deployed at
 - Topic-only questions such as “What is the travel reimbursement limit?” route
   to grounded policy retrieval, while explicit action requests still enter the
   corresponding LangGraph workflow.
+- Rapid consecutive operations retain the newest success/error notification;
+  an older toast timer can no longer dismiss a newer message.
 
 ## Acceptance evidence
 
@@ -45,7 +47,7 @@ The interactive employee copilot is deployed at
 | Reimbursement integrity | Boundary, cancellation, direct-report, HR, and repeat-decision tests | Pass |
 | Grounded policy behavior | Citation/no-evidence/legal/privacy tests remain green | Pass |
 | Real policy PDF response | Browser uploads the fixture, verifies `INR 2,500`, supporting text, and filename/page-2 citation | Pass |
-| Production full flow | Recorded Playwright onboarding/action/approval journey | Pass |
+| Production full flow | One recorded Nexora company journey covers HR, manager, employee, policy, actions, approvals, notifications, audit, and logout | Pass |
 | Production health | V1 and V2 health endpoints plus Railway health check | Pass |
 
 ## Automated results
@@ -85,25 +87,36 @@ deterministic policy response, exact page citation, and V1 compatibility.
 ### Recorded production browser suite
 
 ```text
-1 passed in 36.9s
+1 passed in 1.2m; 0 skipped
 ```
 
-The run used a uniquely named `prod-verify-*` tenant so no existing production
-company, employee, credential, or workflow was changed. The recording is saved
-as `artifacts/askmypolicy-production-verification.webm`. The run uploaded
-`AskMyPolicy-Sample-Employee-Policy.pdf`, asked “What is the travel
-reimbursement limit?”, and verified both `INR 2,500 per approved trip` and
-`AskMyPolicy-Sample-Employee-Policy.pdf, p. 2` before completing the employee
-action and HR approval checks.
+The run used the realistic fictional company name **Nexora Technologies Pvt.
+Ltd.** in a unique tenant, so no existing production company, employee,
+credential, or workflow was changed. HR (`Ananya Sharma`) created a manager
+(`Arjun Mehta`), an employee (`Priya Nair`), and a CSV-imported colleague
+(`Kabir Khan`).
+
+The single continuous test verified company setup, leave-type configuration,
+searchable policy upload, employee creation and manager assignment, CSV preview
+and import, people search, forced password changes, role isolation, persisted
+LangGraph leave state, reimbursement and ticket submission, personal-data and
+leave-balance reads, legal-advice refusal, exact policy answers/citations,
+manager notifications and direct-report approvals, manager policy permissions,
+HR ticket resolution, HR notifications, append-only audit actions, final
+employee statuses, chat reset, and logout. No functionality step was skipped.
+
+The readable slow-motion recording is saved as
+`artifacts/askmypolicy-nexora-full-production-verification.webm` and mirrored at
+`artifacts/askmypolicy-production-verification.webm`.
 
 ## Production verification
 
-- Final deployment: `ab2e9f72-ddab-412b-924d-75a57ec814f9` (`SUCCESS`).
+- Final deployment: `b1ea518e-4a46-4ea5-aba6-929f6146acbc` (`SUCCESS`).
 - V1 health: `{"ok":true,"ollama_configured":true}`.
 - V2 health: `{"ok":true,"database":"connected"}`.
-- Thirty-minute post-deploy window: 81 requests, 0 HTTP 5xx, 0% server-error
-  rate, 41 ms p50, 223 ms p95, and 546 ms p99.
-- Resource window: 0.0% current CPU and 15.4% memory utilization at the final
+- Thirty-minute post-deploy window: 781 requests, 0 HTTP 5xx, 0% server-error
+  rate, 39 ms p50, 109 ms p95, and 109 ms p99.
+- Resource window: 0.4% current CPU and 15.2% memory utilization at the final
   sample, both far below Railway service limits.
 - Deployment log query returned no application errors. Railway labels Uvicorn's
   normal startup lines as error-level because Uvicorn writes them to stderr;
@@ -131,7 +144,9 @@ tests were rerun, and the fix was redeployed before the passing recorded run.
 - PDF corruption, encryption, scanning/images, type/signature, size, Unicode,
   multilingual, table, duplicate, and partial-text cases through V1 coverage.
 - Production login/session cookies, forced password replacement, real writes,
-  approvals, page reload, static assets, database connectivity, and logs.
+  HR/manager/employee role boundaries, CSV import, approvals, notifications,
+  audit events, page reload, chat reset, static assets, database connectivity,
+  and logs.
 
 ## Known limitations
 
@@ -188,9 +203,9 @@ npx playwright test --project=chromium
 ```bash
 cd frontend
 PLAYWRIGHT_BASE_URL=https://askmypolicy-production.up.railway.app \
-PLAYWRIGHT_VIDEO=1 RUN_PRODUCTION_E2E=1 \
+PLAYWRIGHT_VIDEO=1 PLAYWRIGHT_SLOW_MO=100 RUN_PRODUCTION_E2E=1 \
 npx playwright test e2e/production-agent.spec.ts \
-  --project=chromium --output=production-test-results
+  --project=chromium --output=production-test-results --reporter=line
 ```
 
 `PLAYWRIGHT_HOST_IP` is optional and is used only when the local DNS resolver

@@ -59,6 +59,11 @@ contracts without a dedicated compatibility decision.
   workflows.
 - [x] Verify real PDF upload, grounded response, supporting evidence, and exact
   filename/page citation in local and production Playwright journeys.
+- [x] Record one readable, zero-skip production journey for a realistic
+  fictional company covering HR, manager, and employee functionality end to
+  end.
+- [x] Prevent stale success-message timers from dismissing newer operation
+  notifications during rapid HR workflows.
 
 ## Completion gate
 
