@@ -1,0 +1,17 @@
+.env
+askmypolicy_v2.db
+*.db-shm
+*.db-wal
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+.claude/
+frontend/test-results/
+frontend/playwright-report/
+frontend/production-test-results/
+artifacts/*.webm
+tmp/

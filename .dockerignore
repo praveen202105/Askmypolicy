@@ -1,0 +1,11 @@
+.env
+.venv
+.git
+.coverage
+.pytest_cache
+__pycache__
+*.pyc
+tests
+*.md
+frontend/node_modules
+frontend/.next
