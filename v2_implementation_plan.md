@@ -53,6 +53,12 @@ contracts without a dedicated compatibility decision.
 - [x] Rerun the complete verification matrix and update actual results.
 - [x] Deploy the additive schema/application changes to Railway production.
 - [x] Run a recorded production Playwright journey and inspect service logs.
+- [x] Add a visually verified searchable sample policy PDF and deterministic
+  generator.
+- [x] Route topic-only policy questions to knowledge retrieval instead of write
+  workflows.
+- [x] Verify real PDF upload, grounded response, supporting evidence, and exact
+  filename/page citation in local and production Playwright journeys.
 
 ## Completion gate
 

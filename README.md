@@ -58,6 +58,26 @@ Answer:   Your notice period is 45 working days.
 Source:   Appointment Letter.pdf, p. 3
 ```
 
+## Reproducible sample policy
+
+The repository includes a polished, searchable, fictional policy fixture at
+`output/pdf/AskMyPolicy-Sample-Employee-Policy.pdf`. It contains leave, remote
+work, travel/meal reimbursement, notice-period, confidentiality, and security
+incident rules across three pages. It is safe for demos and automated QA; it is
+not a real company policy.
+
+Regenerate it deterministically with:
+
+```bash
+source .venv/bin/activate
+python scripts/generate_sample_policy_pdf.py
+```
+
+The real full-stack and production Playwright journeys upload this PDF, ask
+`What is the travel reimbursement limit?`, verify `INR 2,500 per approved trip`
+in the answer, and require the application-owned citation
+`AskMyPolicy-Sample-Employee-Policy.pdf, p. 2`.
+
 ## Architecture
 
 ```text
@@ -112,6 +132,8 @@ AskMyPolicy/
 │   ├── app/portal/           # V2 route
 │   ├── app/v2/               # V2 portal, API client, types
 │   └── e2e/                  # V1 + V2 browser tests
+├── output/pdf/               # Searchable fictional policy QA fixture
+├── scripts/                  # Deterministic fixture generators
 ├── tests/                    # Python unit/integration/security tests
 ├── deploy/ollama/            # Private Railway Ollama service
 ├── problemstatement.md       # V1 specification
@@ -217,7 +239,7 @@ Tests mock every Ollama call and make no billable model requests.
 ```bash
 source .venv/bin/activate
 python -m pytest --cov=askmypolicy --cov=backend.v2 --cov-report=term-missing --cov-fail-under=85
-python -m compileall -q askmypolicy backend tests
+python -m compileall -q askmypolicy backend tests scripts
 python -m pip check
 
 cd frontend
@@ -234,7 +256,8 @@ npm run test:e2e
 The suite verifies V1 compatibility, multi-tenant access isolation, password and
 session behavior, atomic imports, leave balance integrity, direct-report
 authorization, private tickets and notifications, audit events, policy
-deduplication, fail-closed AI answers, and desktop/mobile portal flows.
+deduplication, fail-closed AI answers, a real searchable PDF response with an
+exact page citation, and desktop/mobile portal flows.
 
 ## Security and privacy
 
@@ -278,3 +301,4 @@ deduplication, fail-closed AI answers, and desktop/mobile portal flows.
 - [V2 data model](v2_data_model.md)
 - [V2 edge cases](v2_edgecase.md)
 - [V2 implementation plan](v2_implementation_plan.md)
+- [V2 verification](v2_verification_report.md)

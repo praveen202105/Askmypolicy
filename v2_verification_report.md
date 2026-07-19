@@ -7,7 +7,7 @@
 The interactive employee copilot is deployed at
 `https://askmypolicy-production.up.railway.app/portal`. V1 remains available at
 `/`; the change is additive. The final Railway deployment is
-`b4bcc034-555d-4153-9e04-d8dc69de8e09`.
+`ab2e9f72-ddab-412b-924d-75a57ec814f9`.
 
 ## Implemented requirements
 
@@ -25,6 +25,11 @@ The interactive employee copilot is deployed at
 - HR/manager dashboards and existing V1/V2 workflows remain available.
 - An offline-safe frontend build that no longer downloads Google fonts during
   compilation.
+- A three-page, searchable fictional employee policy with a deterministic
+  ReportLab generator and visually verified page rendering.
+- Topic-only questions such as “What is the travel reimbursement limit?” route
+  to grounded policy retrieval, while explicit action requests still enter the
+  corresponding LangGraph workflow.
 
 ## Acceptance evidence
 
@@ -39,6 +44,7 @@ The interactive employee copilot is deployed at
 | Authorized execution | Employee/company and unrelated-manager isolation tests | Pass |
 | Reimbursement integrity | Boundary, cancellation, direct-report, HR, and repeat-decision tests | Pass |
 | Grounded policy behavior | Citation/no-evidence/legal/privacy tests remain green | Pass |
+| Real policy PDF response | Browser uploads the fixture, verifies `INR 2,500`, supporting text, and filename/page-2 citation | Pass |
 | Production full flow | Recorded Playwright onboarding/action/approval journey | Pass |
 | Production health | V1 and V2 health endpoints plus Railway health check | Pass |
 
@@ -47,8 +53,8 @@ The interactive employee copilot is deployed at
 ### Python
 
 ```text
-96 passed, 1 dependency deprecation warning
-Branch-aware coverage: 89.37%
+97 passed, 1 dependency deprecation warning
+Branch-aware coverage: 89.44%
 Required coverage: 85%
 ```
 
@@ -73,28 +79,35 @@ Static routes generated: / and /portal
 
 This includes a real FastAPI/SQLite journey covering company setup, employee
 creation, forced password replacement, persisted LangGraph leave,
-reimbursement, HR ticket, HR approvals, and V1 compatibility.
+reimbursement, HR ticket, HR approvals, real searchable policy upload,
+deterministic policy response, exact page citation, and V1 compatibility.
 
 ### Recorded production browser suite
 
 ```text
-1 passed in 31.3s
+1 passed in 36.9s
 ```
 
 The run used a uniquely named `prod-verify-*` tenant so no existing production
 company, employee, credential, or workflow was changed. The recording is saved
-as `artifacts/askmypolicy-production-verification.webm`.
+as `artifacts/askmypolicy-production-verification.webm`. The run uploaded
+`AskMyPolicy-Sample-Employee-Policy.pdf`, asked “What is the travel
+reimbursement limit?”, and verified both `INR 2,500 per approved trip` and
+`AskMyPolicy-Sample-Employee-Policy.pdf, p. 2` before completing the employee
+action and HR approval checks.
 
 ## Production verification
 
-- Final deployment: `b4bcc034-555d-4153-9e04-d8dc69de8e09` (`SUCCESS`).
+- Final deployment: `ab2e9f72-ddab-412b-924d-75a57ec814f9` (`SUCCESS`).
 - V1 health: `{"ok":true,"ollama_configured":true}`.
 - V2 health: `{"ok":true,"database":"connected"}`.
-- Ten-minute post-deploy window: 187 requests, 0 HTTP 5xx, 0% server-error
-  rate, 32 ms p50, 115 ms p95, and 294 ms p99.
-- Resource window: 0.0% current CPU and 15.5% memory utilization at the final
+- Thirty-minute post-deploy window: 81 requests, 0 HTTP 5xx, 0% server-error
+  rate, 41 ms p50, 223 ms p95, and 546 ms p99.
+- Resource window: 0.0% current CPU and 15.4% memory utilization at the final
   sample, both far below Railway service limits.
-- Deployment error log query returned no application errors.
+- Deployment log query returned no application errors. Railway labels Uvicorn's
+  normal startup lines as error-level because Uvicorn writes them to stderr;
+  each reported line was startup information and the health check passed.
 
 The first live verification attempt identified a PostgreSQL-only optional
 manager bug: an HTML empty string reached a foreign key column. The service now
@@ -112,6 +125,9 @@ tests were rerun, and the fix was redeployed before the passing recorded run.
 - Empty optional manager assignment on PostgreSQL.
 - Missing policy evidence, legal requests, prompt injection, fabricated source
   IDs, unsupported citations, provider errors, and confidential-person queries.
+- Real searchable PDF extraction and persistence, topic-versus-action routing,
+  deterministic policy answering without a model call, and exact page-2
+  citation rendering in API, local browser, and production browser tests.
 - PDF corruption, encryption, scanning/images, type/signature, size, Unicode,
   multilingual, table, duplicate, and partial-text cases through V1 coverage.
 - Production login/session cookies, forced password replacement, real writes,
@@ -158,7 +174,7 @@ Open `http://localhost:3000/portal`.
 ```bash
 source .venv/bin/activate
 python -m pytest --cov=askmypolicy --cov=backend --cov-report=term-missing --cov-branch --cov-fail-under=85
-python -m compileall -q askmypolicy backend tests
+python -m compileall -q askmypolicy backend tests scripts
 python -m pip check
 git diff --check
 
