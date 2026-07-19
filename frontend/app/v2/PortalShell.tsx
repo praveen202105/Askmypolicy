@@ -235,10 +235,18 @@ export function PortalShell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const flashTimeout = useRef<number | null>(null);
 
   const notifyFlash = useCallback((next: Flash) => {
+    if (flashTimeout.current !== null) window.clearTimeout(flashTimeout.current);
     setFlash(next);
-    window.setTimeout(() => setFlash(null), 4500);
+    flashTimeout.current = next
+      ? window.setTimeout(() => { setFlash(null); flashTimeout.current = null; }, 4500)
+      : null;
+  }, []);
+
+  useEffect(() => () => {
+    if (flashTimeout.current !== null) window.clearTimeout(flashTimeout.current);
   }, []);
 
   useEffect(() => {
